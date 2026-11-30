@@ -241,3 +241,15 @@ code{background:#EEF0EC;padding:1px 5px;border-radius:4px;font-size:12px}
 .ovl{position:fixed;inset:0;background:rgba(1,44,28,.55);z-index:1000;display:flex;align-items:center;justify-content:center;padding:16px}
 .ovc{width:min(760px,100%);max-height:90vh;overflow:auto}
 tr.flagrow td{background:#FDECEA}
+/* broadcast: hour by hour + station by station (v9) */
+.bchl{background:#0E4A2F;border-radius:14px;padding:14px 18px;font-size:15px;font-weight:900;letter-spacing:.14em;color:#CFE3D7}
+.bchl b{display:block;font-size:44px;letter-spacing:0;color:#FCD116;margin-top:4px}.bchl span{display:block;font-size:24px;letter-spacing:0;color:#fff;margin-top:2px}
+.bchours{background:#0E4A2F;border-radius:14px;padding:10px 12px}
+.bcmore{margin-top:auto;font-size:16px;font-weight:700;color:#CFE3D7}
+.bcwon{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;background:#0E4A2F;border-radius:12px;padding:10px 14px;font-size:14px;font-weight:900;letter-spacing:.12em;color:#CFE3D7}
+.bcwon span{display:inline-flex;align-items:center;gap:6px;font-size:20px;letter-spacing:0;color:#fff;font-weight:800}.bcwon span i{width:14px;height:14px;border-radius:4px;display:inline-block}
+.bcwon span.mut{color:#CFE3D7;font-size:16px}
+.bcst{display:grid;grid-template-columns:86px 1fr auto;gap:10px;align-items:center;background:#0B3F27;border-radius:10px;padding:7px 12px}
+.bcst .sc{font-size:17px;font-weight:900;color:#FCD116}.bcst .sn{font-size:17px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bcst .sw{font-size:17px;font-weight:900;border-radius:8px;padding:4px 10px;color:#fff;text-shadow:0 1px 2px #0006}.bcst .sw small{font-size:14px;margin-left:6px;opacity:.9}
+.bcst .sw.mut{background:#1E5A3E;color:#CFE3D7;text-shadow:none;font-size:14px;letter-spacing:.08em}

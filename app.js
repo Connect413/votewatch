@@ -182,6 +182,46 @@ function bindMap(id, hover, click) {
 }
 
 // ------------------------------------------------------------------ chart
+// ---------------------------------------------------------------- hour by hour
+// Voters in each hour, from the running total (one figure per station, every 15 minutes).
+function hourlyFrom(rows) {
+  const pts = (rows || []).map((r) => ({ ms: new Date(r.t).getTime(), v: +r.voted })).sort((a, b) => a.ms - b.ms);
+  if (!pts.length) return [];
+  const at = (ms) => { let v = 0; for (const p of pts) { if (p.ms <= ms) v = p.v; else break; } return v; };
+  const nowMs = API.now().getTime(), last = Math.min(pts[pts.length - 1].ms, nowMs), out = [];
+  for (let h = Math.floor(pts[0].ms / 3600e3) * 3600e3; h < last; h += 3600e3) out.push({ h, n: Math.max(0, at(Math.min(h + 3600e3, last)) - at(h)), now: h + 3600e3 > nowMs });
+  const a = out.findIndex((x) => x.n > 0); if (a < 0) return [];
+  let b = out.length - 1; while (b > a && out[b].n === 0) b--;
+  return out.slice(a, b + 1);
+}
+const hourTZ = () => (API.mode === "live" ? { timeZone: "America/Dominica" } : {});
+const hourName = (ms) => new Date(ms).toLocaleTimeString("en-US", { hour: "numeric", ...hourTZ() }).replace(" ", "\u00a0").toLowerCase();
+const hourRange = (ms) => { const a = hourName(ms), b = hourName(ms + 3600e3); return `${a.slice(-2) === b.slice(-2) ? a.replace(/\u00a0?[ap]m$/, "") : a}–${b}`; };
+function hourSummary(hrs) {
+  const done = hrs.filter((x) => !x.now), pool = done.length ? done : hrs;
+  const busy = pool.reduce((m, x) => (!m || x.n > m.n ? x : m), null), quiet = done.length >= 3 ? done.reduce((m, x) => (!m || x.n < m.n ? x : m), null) : null;
+  return { busy, quiet: quiet && quiet !== busy ? quiet : null };
+}
+// bars: one per hour; the busiest hour highlighted
+function hourBars(hrs, o = {}) {
+  const W = o.w || 560, H = o.h || 200, P = { l: 8, r: 8, t: 26, b: 24 }, n = Math.max(hrs.length, 1), bw = (W - P.l - P.r) / n;
+  const max = Math.max(1, ...hrs.map((x) => x.n)), busy = hourSummary(hrs).busy, fs = o.fs || 11;
+  let g = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Voters each hour">`;
+  hrs.forEach((x, i) => { const bh = ((H - P.t - P.b) * x.n) / max, X = P.l + i * bw + bw * 0.12, Y = H - P.b - bh, top = x === busy;
+    g += `<rect x="${X}" y="${Y}" width="${bw * 0.76}" height="${Math.max(bh, x.n ? 2 : 0)}" rx="3" fill="${top ? o.hi || "#E0A800" : o.c || "#5B2A86"}" opacity="${x.now ? 0.55 : 1}"/>`;
+    if (x.n) g += `<text x="${X + bw * 0.38}" y="${Y - 6}" font-size="${fs}" font-weight="700" fill="${o.t || "#333"}" text-anchor="middle">${fmt(x.n)}</text>`;
+    g += `<text x="${X + bw * 0.38}" y="${H - 7}" font-size="${fs}" fill="${o.t2 || "#5E6762"}" text-anchor="middle">${hourName(x.h).replace(/\u00a0?([ap])m$/, "$1")}</text>`; });
+  return g + "</svg>";
+}
+// who won a station: candidate with most votes there (null if not counted; tie flagged)
+function stationWinner(votes, cs) {
+  if (!votes) return null;
+  const xs = cs.map((c) => ({ c, v: +(votes[c.id] || 0) })).sort((a, b) => b.v - a.v);
+  if (!xs.length || !xs[0].v) return null;
+  return { c: xs[0].c, margin: xs[0].v - (xs[1]?.v || 0), tie: xs[1] && xs[1].v === xs[0].v };
+}
+const candShort = (c) => (c.party_id ? c.party : c.name);
+
 function timeline(el, rows) {
   const W = 560, H = 190, P = { l: 44, r: 10, t: 10, b: 22 };
   if (!rows.length) { el.innerHTML = '<p class="muted small">No data yet.</p>'; return; }
@@ -413,6 +453,8 @@ async function natTurnout() {
         <div class="tw" style="max-height:430px"><table><thead><tr><th>Constituency</th><th class="r">Voted</th><th class="r">Registered</th><th class="r">Not yet voted</th><th>Turnout</th><th class="r">Stations</th><th class="r">Alerts</th><th class="r">Updated</th></tr></thead><tbody id="natRows"></tbody></table></div></div>
       <div class="card hide" id="natDrill"></div>
       <div class="card"><h3>Turnout through the day</h3><div id="natChart"></div></div>
+      <div class="card"><h3>Hour by hour <span class="sp noprint"><select class="inp" id="hrC" style="max-width:220px;padding:4px 8px"><option value="">All of Dominica</option>${CONSTS.slice().sort((a, b) => a.name.localeCompare(b.name)).map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join("")}</select></span></h3>
+        <div id="hrSum" class="small" style="margin-bottom:6px"></div><div id="hrChart"></div></div>
     </div>
   </div>`;
   if (SEL.natMode !== "pct") SEL.natMode = "obs";
@@ -455,7 +497,15 @@ async function natTurnout() {
       <td class="r num">${r.stations_reporting}/${r.stations_total}</td><td class="r">${alerts(r) ? `<span class="pill p-flag">${alerts(r)}</span>` : '<span class="muted">—</span>'}</td><td class="r num">${hhmm(r.last_at)}</td></tr>`).join("");
     $$("#natRows tr").forEach((tr) => (tr.onclick = () => { SEL.natC = +tr.dataset.id; drill(); paint(); }));
     paint(); timeline($("#natChart"), tl); if (SEL.natC) drill();
+    await hours(SEL.hourC ? null : tl);
   }
+  async function hours(tl) {
+    const rows = tl || (await API.turnoutTimeline(+SEL.hourC || null)); if (!$("#hrChart")) return;
+    const hrs = hourlyFrom(rows), sm = hourSummary(hrs), where = SEL.hourC ? cName(+SEL.hourC) : "Dominica";
+    $("#hrSum").innerHTML = hrs.length ? `<b>Busiest hour in ${esc(where)}:</b> ${hourRange(sm.busy.h)} · <b>${fmt(sm.busy.n)}</b> voters${sm.quiet ? ` · <span class="muted">quietest: ${hourRange(sm.quiet.h)} · ${fmt(sm.quiet.n)}</span>` : ""}` : "";
+    $("#hrChart").innerHTML = hrs.length ? hourBars(hrs) + '<p class="small muted" style="margin:4px 0 0">How many people voted in each hour (from the stations\' figures as they arrive). The faded bar is the hour still running.</p>' : '<p class="muted small">No data yet.</p>';
+  }
+  $("#hrC").value = SEL.hourC || ""; $("#hrC").onchange = (e) => { SEL.hourC = e.target.value; guard(() => hours(null)); };
   REFRESH = load; await guard(load);
 }
 
@@ -492,9 +542,12 @@ async function natResults() {
     el.innerHTML = `<h3>${esc(r.name)} · ${r.stations_counted}/${r.stations_total} stations counted <span class="sp"><button class="btn sm ghost" id="dClose">Close</button></span></h3>
       ${cs.map((c) => `<div style="margin:6px 0"><div class="row" style="justify-content:space-between"><span><span class="lg"><i style="background:${esc(c.color)}"></i><b>${esc(c.name)}</b></span> <span class="muted small">${esc(c.party)}</span></span><span class="num"><b>${fmt(c.votes)}</b> · ${pct(c.votes, tot)}</span></div>
         <div class="bar" style="width:100%"><i style="width:${tot ? (c.votes / tot) * 100 : 0}%;background:${esc(c.color)}"></i></div></div>`).join("") || '<p class="muted small">No candidates entered for this constituency yet.</p>'}
-      <div class="tw" style="max-height:300px;margin-top:10px"><table><thead><tr><th>Station</th><th class="r">Voted today</th>${cs.map((c) => `<th class="r">${esc(c.party)}</th>`).join("")}<th class="r">Rejected</th><th class="r">Ballots</th><th>From</th></tr></thead><tbody>${
+      <div class="tw" style="max-height:300px;margin-top:10px"><table><thead><tr><th>Station</th><th class="r">Voted today</th>${cs.map((c) => `<th class="r">${esc(c.party)}</th>`).join("")}<th class="r">Rejected</th><th class="r">Ballots</th><th>Station won by</th><th>From</th></tr></thead><tbody>${
         st.map((s) => `<tr><td><b>${esc(s.official_code)}</b> <span class="muted small">${esc(s.station_name)}</span>${(s.flags || []).length ? `<div class="small" style="color:var(--red)">⚠ ${esc(s.flags.join("; "))}</div>` : ""}</td><td class="r num">${fmt(s.voted)}</td>
-          ${cs.map((c) => `<td class="r num">${s.votes ? fmt(s.votes[c.id]) : "—"}</td>`).join("")}<td class="r num">${s.votes ? fmt(s.rejected) : "—"}</td><td class="r num">${s.votes ? fmt(s.total_ballots) : '<span class="pill p-none">NOT COUNTED</span>'}</td><td>${s.votes ? srcPill(s.source) : ""}</td></tr>`).join("")}</tbody></table></div>
+          ${cs.map((c) => `<td class="r num">${s.votes ? fmt(s.votes[c.id]) : "—"}</td>`).join("")}<td class="r num">${s.votes ? fmt(s.rejected) : "—"}</td><td class="r num">${s.votes ? fmt(s.total_ballots) : '<span class="pill p-none">NOT COUNTED</span>'}</td>
+          <td>${(() => { const w = stationWinner(s.votes, cs); return !w ? "" : w.tie ? '<span class="pill p-q">TIE</span>' : `<span class="lg"><i style="background:${esc(w.c.color)}"></i><b>${esc(candShort(w.c))}</b></span> <span class="small muted">+${fmt(w.margin)}</span>`; })()}</td><td>${s.votes ? srcPill(s.source) : ""}</td></tr>`).join("")}</tbody></table></div>
+      ${(() => { const won = new Map(); let nc = 0; st.forEach((s) => { const w = stationWinner(s.votes, cs); if (!s.votes) nc++; else if (w && !w.tie) won.set(w.c.id, (won.get(w.c.id) || 0) + 1); });
+        return cs.length ? `<p class="small" style="margin:8px 0 0"><b>Stations won:</b> ${cs.filter((c) => won.get(c.id)).map((c) => `<span class="lg"><i style="background:${esc(c.color)}"></i>${esc(candShort(c))} ${won.get(c.id)}</span>`).join(" · ") || "none yet"}${nc ? ` · <span class="muted">${nc} not counted yet</span>` : ""}. The seat goes to whoever has the most votes across all stations.</p>` : ""; })()}
       <p class="small muted" style="margin-bottom:0">A warning appears if a station's ballots are more than the people recorded voting there, or more than its register.</p>`;
     $("#dClose").onclick = () => { SEL.natC = null; el.classList.add("hide"); paint(); };
   }

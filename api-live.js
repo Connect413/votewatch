@@ -78,6 +78,7 @@
     nationalSummary: () => rpc("national_summary"),
     nationalStations: (cid) => rpc("national_stations", { p_constituency: cid }),
     nationalTimeline() { const d = new Date(); d.setHours(6, 0, 0, 0); return rpc("national_timeline", { p_from: d.toISOString() }); },
+    turnoutTimeline(cid) { const d = new Date(); d.setHours(6, 0, 0, 0); return rpc("turnout_timeline", { p_constituency: cid ?? null, p_from: d.toISOString() }); },
     partySummary: () => rpc("party_summary"),
     partyStations: (cid) => rpc("party_stations", { p_constituency: cid ?? null }),
     nationalResults: () => rpc("national_results"),

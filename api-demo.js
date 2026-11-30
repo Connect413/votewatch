@@ -282,12 +282,14 @@
       }).sort((a, b) => a.name.localeCompare(b.name)));
     },
     nationalStations: (cid) => R(stations.filter((s) => (!cid || s.constituency_id === cid) && (canNat() || canSeeStation(s.id))).map(natStation)),
-    nationalTimeline() {
+    turnoutTimeline(cid) { return window.VW_API.nationalTimeline(cid); },
+    nationalTimeline(cid) {
       if (!canNat()) return R([]);
+      const inC = (sid) => !cid || stations.find((s) => s.id === sid)?.constituency_id === cid;
       const sharing = new Set(parties.filter((p) => p.share_counts).map((p) => p.id));
       const ev = [];
-      DB.counts.filter((c) => notSup(DB.counts, c)).forEach((c) => ev.push({ m: minOf(c.received_at), sid: c.station_id, k: c.source === "official" ? "off" : "cnt", v: c.voted }));
-      DB.subs.filter((x) => sharing.has(x.party_id)).forEach((x) => { const st = status(x); if (st === "unverified" || st === "reconciled") ev.push({ m: minOf(x.received_at), sid: x.station_id, k: x.party_id, v: x.attendance }); });
+      DB.counts.filter((c) => notSup(DB.counts, c) && inC(c.station_id)).forEach((c) => ev.push({ m: minOf(c.received_at), sid: c.station_id, k: c.source === "official" ? "off" : "cnt", v: c.voted }));
+      DB.subs.filter((x) => sharing.has(x.party_id) && inC(x.station_id)).forEach((x) => { const st = status(x); if (st === "unverified" || st === "reconciled") ev.push({ m: minOf(x.received_at), sid: x.station_id, k: x.party_id, v: x.attendance }); });
       ev.sort((a, b) => a.m - b.m);
       const cur = {}, out = []; let i = 0;
       for (let m = OPEN - 30; m <= Math.min(simMin, CLOSE + 60) + 15; m += 15) {
