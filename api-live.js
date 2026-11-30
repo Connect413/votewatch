@@ -43,7 +43,7 @@
     },
     async resetPassword(email) { ok(await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname })); },
     async updatePassword(pw) { ok(await sb.auth.updateUser({ password: pw })); },
-    async signOut() { await sb.auth.signOut(); },
+    async signOut() { await sb.auth.signOut({ scope: "local" }); }, // this device only; other phones/computers stay signed in
     async me() {
       const u = (await sb.auth.getUser()).data.user;
       if (!u) return null;

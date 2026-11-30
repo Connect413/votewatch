@@ -106,6 +106,11 @@ const outbox = { get: () => { try { return JSON.parse(localStorage.getItem(OB_KE
 const isNetErr = (e) => !online() || /failed to fetch|networkerror|load failed|network request failed|fetch/i.test(e?.message || "");
 const SENDERS = { attendance: (x) => API.submitAttendance(x), correction: (x) => API.submitCorrection(x), estimate: (x) => API.submitEstimate(x), incident: (x) => API.reportIncident(x),
   count: (x) => API.submitCount(x), countCorrection: (x) => API.correctCount(x), results: (x) => API.submitResults(x), event: (x) => API.reportStationEvent(x) };
+// A station can never count more people than are registered to vote there (the server refuses it too)
+function atRegister(st, n) {
+  if (st && st.electors_listed && n >= st.electors_listed) { toast(`That's all ${fmt(st.electors_listed)} registered voters for this polling station. Check your count.`, true); return true; }
+  return false;
+}
 async function send(kind, payload) {
   const item = { kind, payload: { ...payload, device_time: payload.device_time || API.now().toISOString() }, queued_at: new Date().toISOString() };
   if (!online()) { queue(item); return { queued: true }; }
@@ -358,7 +363,7 @@ async function natTurnout() {
       <p class="small muted" style="margin-bottom:0">Boundaries traced from the Electoral Office's constituency map; for display, not a legal boundary map. Tap a constituency for its stations.</p></div>
     <div class="grid" style="align-content:start">
       <div class="card"><h3>Constituencies <span class="sp noprint row"><button class="btn sm ghost" id="natCsv">⬇ CSV</button><button class="btn sm ghost" onclick="print()">⬇ PDF</button></span></h3>
-        <div class="tw" style="max-height:430px"><table><thead><tr><th>Constituency</th><th class="r">Voted</th><th class="r">Registered</th><th>Turnout</th><th class="r">Stations</th><th class="r">Alerts</th><th class="r">Updated</th></tr></thead><tbody id="natRows"></tbody></table></div></div>
+        <div class="tw" style="max-height:430px"><table><thead><tr><th>Constituency</th><th class="r">Voted</th><th class="r">Registered</th><th class="r">Not yet voted</th><th>Turnout</th><th class="r">Stations</th><th class="r">Alerts</th><th class="r">Updated</th></tr></thead><tbody id="natRows"></tbody></table></div></div>
       <div class="card hide" id="natDrill"></div>
       <div class="card"><h3>Turnout through the day</h3><div id="natChart"></div></div>
     </div>
@@ -397,7 +402,7 @@ async function natTurnout() {
     $("#kRem").textContent = el ? fmt(Math.max(0, el - v)) : "—"; $("#kRemS").textContent = el ? "registered voters not yet recorded" : "";
     $("#kSt").textContent = `${rep} / ${tot}`; $("#kStS").textContent = `${T("from_counter")} by neutral counter · ${T("from_party")} by party agents only`;
     $("#kAl").textContent = fmt(rows.reduce((a, r) => a + alerts(r), 0));
-    $("#natRows").innerHTML = rows.map((r) => `<tr class="click" data-id="${r.constituency_id}"><td><b>${esc(r.name)}</b></td><td class="r num"><b>${fmt(r.voted)}</b></td><td class="r num">${fmt(r.electors_listed)}</td>
+    $("#natRows").innerHTML = rows.map((r) => `<tr class="click" data-id="${r.constituency_id}"><td><b>${esc(r.name)}</b></td><td class="r num"><b>${fmt(r.voted)}</b></td><td class="r num">${fmt(r.electors_listed)}</td><td class="r num">${r.electors_listed ? fmt(Math.max(0, r.electors_listed - r.voted)) : "—"}</td>
       <td><div class="row" style="gap:6px;flex-wrap:nowrap"><div class="bar"><i style="width:${r.electors_listed ? Math.min(100, (r.voted / r.electors_listed) * 100) : 0}%"></i></div><span class="small num">${pct(r.voted, r.electors_listed)}</span></div></td>
       <td class="r num">${r.stations_reporting}/${r.stations_total}</td><td class="r">${alerts(r) ? `<span class="pill p-flag">${alerts(r)}</span>` : '<span class="muted">—</span>'}</td><td class="r num">${hhmm(r.last_at)}</td></tr>`).join("");
     $$("#natRows tr").forEach((tr) => (tr.onclick = () => { SEL.natC = +tr.dataset.id; drill(); paint(); }));
@@ -520,7 +525,7 @@ async function viewStation() {
         const r = await send("attendance", { station: st.id, key: tallySendKey("att", st.id, T), attendance: T.n, note: ($("#note")?.value || "").trim() });
         if (manual || r.flags?.length || r.queued) confirmBox(r, () => tab()); if (!r.queued) loadMine();
       };
-      const bump = (d) => { T.n = Math.max(0, T.n + d); T.touched = true; tallySet("att", st.id, T); show(); clearTimeout(autoT); autoT = setTimeout(() => guard(() => sendNow(false)), 20000); };
+      const bump = (d) => { if (d > 0 && atRegister(st, T.n)) return; T.n = Math.max(0, T.n + d); T.touched = true; tallySet("att", st.id, T); show(); clearTimeout(autoT); autoT = setTimeout(() => guard(() => sendNow(false)), 20000); };
       $("#plus").onclick = () => bump(1); $("#minus").onclick = () => bump(-1);
       $("#setN").onclick = () => { const v = parseInt($("#cnt").value, 10); if (!(v >= 0)) return toast("Enter the running total as a whole number.", true); T.n = v; T.touched = true; tallySet("att", st.id, T); show(); };
       $("#send").onclick = () => guard(() => sendNow(true));
@@ -546,7 +551,7 @@ async function viewStation() {
       const show = () => { $("#supN").textContent = fmt(T.n); $("#estPct").textContent = voted ? `≈ ${pct(T.n, voted)} of the people who have voted here` : ""; };
       API.nationalStations(st.constituency_id).then((ns) => { const x = ns.find((n) => n.station_id === st.id); voted = x?.voted ?? lastGood()?.attendance ?? null; const el = $("#sVoted"); if (el) el.textContent = fmt(voted); show(); }).catch(() => { const el = $("#sVoted"); if (el) el.textContent = "—"; });
       API.myTarget(st.id).then((x) => { const el = $("#sExp"); if (el) el.textContent = fmt(x); }).catch(() => { const el = $("#sExp"); if (el) el.textContent = "—"; });
-      $("#plus").onclick = () => { T.n++; tallySet("sup", st.id, T); show(); };
+      $("#plus").onclick = () => { if (atRegister(st, T.n)) return; T.n++; tallySet("sup", st.id, T); show(); };
       $("#minus").onclick = () => { if (T.n > 0) T.n--; tallySet("sup", st.id, T); show(); };
       $("#setN").onclick = () => { const v = parseInt($("#est").value, 10); if (!(v >= 0)) return toast("Enter a whole number.", true); T.n = v; tallySet("sup", st.id, T); show(); };
       let conf = "medium";
@@ -672,7 +677,7 @@ async function viewCounter() {
         <button class="btn" style="margin-top:12px;width:100%" id="sendNow">Send now</button>
         <details style="margin-top:10px"><summary class="small">Type the total instead (e.g. from the poll book)</summary><div class="row" style="margin-top:6px"><input class="inp num" id="vSet" type="number" inputmode="numeric" min="0" style="flex:1"><button class="btn sm ghost" id="vSetGo">Use this total</button></div></details>
         <p class="small muted" style="margin-bottom:0">Tap <b>+1</b> each time a voter is entered in the poll book. The total sends by itself 20 seconds after your last tap; taps are saved on this phone, so nothing is lost without signal.</p></div>`;
-      $("#plus").onclick = () => { T.n++; T.touched = true; tallySet("vot", st.id, T); paintCount(); autoSend(); };
+      $("#plus").onclick = () => { if (atRegister(st, T.n)) return; T.n++; T.touched = true; tallySet("vot", st.id, T); paintCount(); autoSend(); };
       $("#minus").onclick = () => { if (T.n > 0) T.n--; T.touched = true; tallySet("vot", st.id, T); paintCount(); autoSend(); };
       $("#sendNow").onclick = () => guard(() => sendCount(true));
       $("#vSetGo").onclick = () => { const v = parseInt($("#vSet").value, 10); if (!(v >= 0)) return toast("Enter a whole number.", true); T.n = v; T.touched = true; tallySet("vot", st.id, T); paintCount(); guard(() => sendCount(true)); };
@@ -728,7 +733,8 @@ async function viewWatch() {
     const S = (k) => st.reduce((a, s) => a + (+s[k] || 0), 0);
     const goodObs = st.reduce((a, s) => a + (s.latest_status === "flagged" ? 0 : +s.latest_attendance || 0), 0);
     const withT = st.filter((s) => s.expected), exp = S("expected"), presT = withT.reduce((a, s) => a + (+s.est_supporters || 0), 0);
-    $("#wVoted").textContent = fmt(S("voted")); $("#wVotedS").textContent = `${pct(S("voted"), S("electors_listed"))} of ${fmt(S("electors_listed"))} registered`;
+    const wReg = (CONSTS.find((c) => c.id === SEL.c) || {}).electors_registered || S("electors_listed");
+    $("#wVoted").textContent = fmt(S("voted")); $("#wVotedS").textContent = wReg ? `${pct(S("voted"), wReg)} of ${fmt(wReg)} registered · ${fmt(Math.max(0, wReg - S("voted")))} not yet voted` : "register not loaded yet";
     $("#wEst").textContent = fmt(S("est_supporters")); $("#wEstS").textContent = exp ? `${pct(presT, exp)} of the ${fmt(exp)} we expect` : "set expected supporters with ✎";
     $("#wLeft").textContent = exp ? fmt(Math.max(0, exp - presT)) : "—"; $("#wLeftS").textContent = exp ? `across ${withT.length} station(s) with a target` : "";
     $("#wObs").textContent = fmt(goodObs);
@@ -817,7 +823,7 @@ async function viewHQ() {
   async function load() {
     const [s, rt, st] = await Promise.all([API.partySummary(), API.ratings(), API.partyStations(null)]); rows = s; ratings = Object.fromEntries(rt.map((r) => [r.constituency_id, r]));
     const T = (k) => rows.reduce((a, r) => a + +r[k], 0), withT = st.filter((x) => x.expected), presT = withT.reduce((a, x) => a + (+x.est_supporters || 0), 0), expT = withT.reduce((a, x) => a + +x.expected, 0);
-    $("#hVoted").textContent = fmt(T("voted")); $("#hVotedS").textContent = `${pct(T("voted"), T("electors_listed"))} of ${fmt(T("electors_listed"))} registered`;
+    $("#hVoted").textContent = fmt(T("voted")); $("#hVotedS").textContent = T("electors_listed") ? `${pct(T("voted"), T("electors_listed"))} of ${fmt(T("electors_listed"))} registered · ${fmt(Math.max(0, T("electors_listed") - T("voted")))} not yet voted` : "register not loaded yet";
     $("#hEst").textContent = fmt(T("est_supporters")); $("#hCame").textContent = expT ? pct(presT, expT) : "—"; $("#hCameS").textContent = expT ? `${fmt(presT)} of ${fmt(expT)} expected` : "no targets set yet";
     $("#hLeft").textContent = expT ? fmt(Math.max(0, expT - presT)) : "—"; $("#hAl").textContent = T("open_alerts");
     $("#hRows").innerHTML = rows.slice().sort((a, b) => cName(a.constituency_id).localeCompare(cName(b.constituency_id))).map((r) => `<tr class="click" data-id="${r.constituency_id}"><td><b>${esc(cName(r.constituency_id))}</b></td>
