@@ -340,11 +340,58 @@ async function viewNational() {
   if (!SEL.natView) SEL.natView = "turnout";
   $("#main").innerHTML = `
   <div class="row" style="margin-bottom:10px"><b style="font-size:16px">National Watch</b><span class="muted small">One shared picture, identical for every party. Turnout comes from the official poll book or a neutral counter where there is one, otherwise from the party agents inside the station. Party supporter numbers are never shown here.</span></div>
-  <div class="seg noprint" id="natView" style="margin-bottom:12px"><button data-v="turnout">🗳 Turnout · who is going</button><button data-v="results">📊 Results · the count after close</button></div>
+  <div class="seg noprint" id="natView" style="margin-bottom:12px"><button data-v="turnout">🗳 Turnout · who is going</button><button data-v="stations">🏫 By polling station</button><button data-v="results">📊 Results · the count after close</button></div>
   <div id="natBody"></div>`;
   $$("#natView button").forEach((b) => { b.classList.toggle("on", b.dataset.v === SEL.natView); b.onclick = () => { SEL.natView = b.dataset.v; SEL.natC = null; viewNational(); }; });
   addWatermark($("#main"));
-  return SEL.natView === "results" ? natResults() : natTurnout();
+  return SEL.natView === "results" ? natResults() : SEL.natView === "stations" ? natStations() : natTurnout();
+}
+
+// Every polling station in one table: registered, voted, not yet voted. Filter, sort, CSV.
+async function natStations() {
+  const S = (SEL.ps = SEL.ps || { c: "", q: "", sort: "notyet", dir: -1 });
+  $("#natBody").innerHTML = `
+  <div class="grid kpis" style="margin-bottom:14px">
+    <div class="card kpi pu"><div class="l">Voted (stations shown)</div><div class="v num" id="pV">—</div><div class="s" id="pVS"></div></div>
+    <div class="card kpi g"><div class="l">Not yet voted</div><div class="v num" id="pN">—</div><div class="s">at stations with their own registered number</div></div>
+    <div class="card kpi k"><div class="l">Stations reporting</div><div class="v num" id="pR">—</div><div class="s" id="pRS"></div></div>
+  </div>
+  <div class="card"><h3>Polling stations <span class="sp noprint row"><button class="btn sm ghost" id="pCsv">⬇ CSV</button><button class="btn sm ghost" onclick="print()">⬇ PDF</button></span></h3>
+    <div class="row noprint" style="margin-bottom:10px;gap:8px;flex-wrap:wrap">
+      <select class="inp" id="pC" style="max-width:260px"><option value="">All of Dominica</option>${CONSTS.slice().sort((a, b) => a.name.localeCompare(b.name)).map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join("")}</select>
+      <input class="inp" id="pQ" placeholder="Search a station or village" style="max-width:260px"></div>
+    <div class="tw" style="max-height:620px"><table><thead><tr>
+      <th data-s="code" class="click">Station</th><th data-s="cons" class="click">Constituency</th><th data-s="reg" class="r click">Registered</th><th data-s="voted" class="r click">Voted</th>
+      <th data-s="notyet" class="r click">Not yet voted</th><th data-s="pct" class="click">Turnout</th><th>From</th><th data-s="at" class="r click">Updated</th></tr></thead><tbody id="pRows"></tbody></table></div>
+    <p class="small muted" style="margin-bottom:0">Tap a column heading to sort. Registered voters come from the Electoral Office's 2026 register (numbers only, no names). "—" means the station shares its polling district with another village, so the register does not give it a separate number; the district and constituency limits still apply. "Voted" is one figure per station: presiding officer / official figure first, then the neutral counter, then (backup) the party agents.</p></div>`;
+  $("#pC").value = S.c; $("#pQ").value = S.q;
+  let all = [];
+  const key = (s) => ({ code: s.official_code, cons: cName(s.constituency_id), reg: s.electors_listed ?? -1, voted: s.voted ?? -1,
+    notyet: s.electors_listed != null ? s.electors_listed - (s.voted || 0) : -1, pct: s.electors_listed ? (s.voted || 0) / s.electors_listed : -1, at: s.last_at || "" }[S.sort]);
+  const shown = () => all.filter((s) => (!S.c || s.constituency_id === +S.c) && (!S.q || (s.official_code + " " + s.station_name + " " + (s.district || "")).toLowerCase().includes(S.q.toLowerCase())))
+    .sort((a, b) => { const x = key(a), y = key(b); return (x > y ? 1 : x < y ? -1 : 0) * S.dir; });
+  function paint() {
+    if (!$("#pRows")) return; // the screen was switched while loading
+    const xs = shown(), own = xs.filter((s) => s.electors_listed != null);
+    const v = xs.reduce((a, s) => a + (+s.voted || 0), 0), reg = own.reduce((a, s) => a + s.electors_listed, 0), vOwn = own.reduce((a, s) => a + (+s.voted || 0), 0);
+    $("#pV").textContent = fmt(v); $("#pVS").textContent = `${xs.length} station(s) shown`;
+    $("#pN").textContent = fmt(Math.max(0, reg - vOwn));
+    $("#pR").textContent = `${xs.filter((s) => s.voted != null).length} / ${xs.length}`; $("#pRS").textContent = "have sent a figure";
+    $$("th[data-s]").forEach((th) => { th.textContent = th.textContent.replace(/ [▲▼]$/, "") + (th.dataset.s === S.sort ? (S.dir > 0 ? " ▲" : " ▼") : ""); });
+    $("#pRows").innerHTML = xs.map((s) => { const ny = s.electors_listed != null ? Math.max(0, s.electors_listed - (s.voted || 0)) : null;
+      return `<tr><td><b>${esc(s.official_code)}</b><div class="small muted">${esc(s.station_name)}</div></td><td class="small">${esc(cName(s.constituency_id))}</td>
+      <td class="r num">${fmt(s.electors_listed)}</td><td class="r num"><b>${fmt(s.voted)}</b></td><td class="r num">${ny == null ? "—" : `<b>${fmt(ny)}</b>`}</td>
+      <td><div class="row" style="gap:6px;flex-wrap:nowrap"><div class="bar"><i style="width:${s.electors_listed ? Math.min(100, ((s.voted || 0) / s.electors_listed) * 100) : 0}%"></i></div><span class="small num">${s.electors_listed ? pct(s.voted || 0, s.electors_listed) : "—"}</span></div></td>
+      <td>${s.voted == null ? stationPill(null) : srcPill(s.source)}${s.disagreement ? ' <span class="pill p-flag">FIGURES DISAGREE</span>' : ""}</td><td class="r num">${hhmm(s.last_at)}</td></tr>`; }).join("") || '<tr><td colspan="8" class="muted">No stations match.</td></tr>';
+  }
+  $("#pC").onchange = (e) => { S.c = e.target.value; paint(); };
+  $("#pQ").oninput = (e) => { S.q = e.target.value; paint(); };
+  $$("th[data-s]").forEach((th) => (th.onclick = () => { if (S.sort === th.dataset.s) S.dir = -S.dir; else { S.sort = th.dataset.s; S.dir = ["code", "cons"].includes(S.sort) ? 1 : -1; } paint(); }));
+  $("#pCsv").onclick = () => csv("polling-stations-turnout.csv", [["station_code", "station", "constituency", "registered", "voted", "not_yet_voted", "turnout_pct", "figure_from", "updated", "generated"],
+    ...shown().map((s) => [s.official_code, s.station_name, cName(s.constituency_id), s.electors_listed ?? "", s.voted ?? "", s.electors_listed != null ? Math.max(0, s.electors_listed - (s.voted || 0)) : "",
+      s.electors_listed ? (((s.voted || 0) / s.electors_listed) * 100).toFixed(1) : "", s.source || "", s.last_at || "", API.now().toISOString()])]);
+  async function load() { all = await API.nationalStations(null); paint(); }
+  REFRESH = load; await guard(load);
 }
 
 async function natTurnout() {
@@ -396,6 +443,7 @@ async function natTurnout() {
   }
   async function load() {
     const [sum, tl] = await Promise.all([API.nationalSummary(), API.nationalTimeline()]); rows = sum;
+    if (!$("#kObs")) return; // the screen was switched while loading
     const T = (k) => rows.reduce((a, r) => a + +r[k], 0);
     const v = T("voted"), el = T("electors_listed"), rep = T("stations_reporting"), tot = T("stations_total");
     $("#kObs").textContent = fmt(v); $("#kObsS").textContent = el ? `${pct(v, el)} of ${fmt(el)} registered` : "register not loaded yet";
@@ -720,7 +768,7 @@ async function viewWatch() {
   </div>
   <div class="grid split2">
     <div class="card"><h3>Polling stations <span class="sp small muted" style="text-transform:none;letter-spacing:0">Stale = nothing from our rep for 60+ minutes · tap ✎ to set our expected supporters</span></h3>
-      <div class="tw"><table><thead><tr><th>Station</th><th class="r">Voted (shared)</th><th class="r">🔒 Expected</th><th class="r">🔒 Present</th><th>🔒 Of expected</th><th class="r">Our rep's count</th><th class="r">Time</th><th class="noprint">Action</th></tr></thead><tbody id="wRows"></tbody></table></div>
+      <div class="tw"><table><thead><tr><th>Station</th><th class="r">Voted (shared)</th><th class="r">Registered</th><th class="r">Not yet voted</th><th class="r">🔒 Expected</th><th class="r">🔒 Present</th><th>🔒 Of expected</th><th class="r">Our rep's count</th><th class="r">Time</th><th class="noprint">Action</th></tr></thead><tbody id="wRows"></tbody></table></div>
       <p class="small muted" style="margin-bottom:0">"Present" is what our reps recognise coming in. It is an indication, not a vote count: people can change their mind in the booth.</p></div>
     <div class="grid" style="align-content:start">
       <div class="card"><h3>Incidents &amp; discrepancies</h3><div class="feed" id="wInc"></div></div>
@@ -743,12 +791,13 @@ async function viewWatch() {
     $("#wAl").textContent = inc.filter((i) => i.status === "open").length;
     $("#wRows").innerHTML = st.map((s) => `<tr><td><b>${esc(s.official_code)}</b><div class="small muted">${esc(s.station_name)} · ${esc(s.district)}${s.reps ? "" : ' · <span style="color:var(--amber)">no rep assigned</span>'}</div></td>
       <td class="r num"><b>${fmt(s.voted)}</b> ${s.voted !== null ? srcPill(s.voted_source) : ""}</td>
+      <td class="r num">${fmt(s.electors_listed)}</td><td class="r num">${s.electors_listed != null ? `<b>${fmt(Math.max(0, s.electors_listed - (s.voted || 0)))}</b>` : "—"}</td>
       <td class="r num">${fmt(s.expected)} <button class="btn sm ghost noprint" data-exp="${s.station_id}" title="Set expected supporters">✎</button></td>
       <td class="r num">${fmt(s.est_supporters)}${s.est_confidence ? ` <span class="pill p-q">${esc(s.est_confidence)}</span>` : ""}</td>
       <td>${cameBar(+s.est_supporters || 0, +s.expected || 0, P.color)}</td>
       <td class="r num">${fmt(s.latest_attendance)} ${s.latest_status ? statusPill(s.latest_status) : stationPill(null)}${s.latest_status === "flagged" ? `<div class="small" style="color:var(--red)">${esc((s.latest_flags || []).join("; "))}</div>` : ""}</td>
       <td class="r num">${hhmm(s.latest_at)}</td>
-      <td class="noprint">${s.latest_id && ["unverified", "flagged"].includes(s.latest_status) ? `<div class="row" style="gap:4px;flex-wrap:nowrap"><button class="btn sm" data-rec="${s.latest_id}">Verify</button><button class="btn sm ghost" data-ask="${s.latest_id}" title="Ask the representative to correct it">Ask fix</button>${s.latest_status === "flagged" ? `<button class="btn sm warn" data-rej="${s.latest_id}">Reject</button>` : ""}</div>` : ""}</td></tr>`).join("") || '<tr><td colspan="8" class="muted">No polling stations loaded for this constituency yet (system admin imports the official list).</td></tr>';
+      <td class="noprint">${s.latest_id && ["unverified", "flagged"].includes(s.latest_status) ? `<div class="row" style="gap:4px;flex-wrap:nowrap"><button class="btn sm" data-rec="${s.latest_id}">Verify</button><button class="btn sm ghost" data-ask="${s.latest_id}" title="Ask the representative to correct it">Ask fix</button>${s.latest_status === "flagged" ? `<button class="btn sm warn" data-rej="${s.latest_id}">Reject</button>` : ""}</div>` : ""}</td></tr>`).join("") || '<tr><td colspan="10" class="muted">No polling stations loaded for this constituency yet (system admin imports the official list).</td></tr>';
     const act = (sel, dec, msg) => $$(sel).forEach((b) => (b.onclick = () => guard(async () => { const note = dec === "reconciled" ? null : prompt("Note for the record (optional):") || null; await API.reconcile(+b.dataset[sel.slice(6, 9)], dec, note); await load(); }, msg)));
     act("[data-rec]", "reconciled", "Marked reconciled. Recorded in the audit log.");
     act("[data-ask]", "correction_requested", "Correction requested from the representative.");
