@@ -1146,6 +1146,15 @@ async function boot() {
     const dv = await API.registerDevice(DEVICE, deviceLabel()); if (stale()) return;
     const me = await API.me(); if (stale()) return; ME = me;
     if (!ME) { paintShell(); return authScreen(); }
+    const invHere = (location.hash.match(/invite=([A-Z0-9-]+)/i) || [])[1];
+    if (invHere && ME.role) { paintShell(); const tb = $("#tabs"); if (tb) tb.innerHTML = "";
+      $("#main").innerHTML = `<div class="auth"><div class="card"><h2>This invite is for someone new</h2>
+        <p>This browser is already signed in as <b>${esc(ME.email || "")}</b>, so the invite <b>${esc(invHere)}</b> can't be used here yet.</p>
+        <p class="small">To join with the invite, sign out first. Or open the invite on another phone, or in a private/incognito window.</p>
+        <div class="row"><button class="btn" id="invOut">Sign out and use the invite</button><button class="btn ghost" id="invStay">Stay signed in as ${esc(ME.email || "me")}</button></div></div></div>`;
+      $("#invOut").onclick = async () => { localStorage.setItem("vw_invite", invHere); await API.signOut(); boot(); };
+      $("#invStay").onclick = () => { history.replaceState(null, "", location.pathname + location.search); boot(); };
+      return; }
     if (!ME.role) { paintShell(); return redeemScreen(); }
     if (ME.active === false) { paintShell(); $("#main").innerHTML = '<div class="card">Your access has been removed. Contact your party administrator.</div>'; return; }
     if (dv && dv.allowed === false) { paintShell(); const tb = $("#tabs"); if (tb) tb.innerHTML = ""; const who = ["counter", "media", "party_admin"].includes(ME.role) ? "the system administrator" : "your party administrator";
