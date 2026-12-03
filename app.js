@@ -50,7 +50,7 @@ const tallySendKey = (kind, sid, T) => { if (T.keyFor !== T.n || !T.key) { T.key
 function toast(msg, err) { const t = $("#toast"); t.textContent = msg; t.classList.toggle("err", !!err); t.classList.add("on"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("on"), err ? 5000 : 3000); }
 async function guard(fn, okMsg) { try { const r = await fn(); if (okMsg) toast(okMsg); return r; } catch (e) { toast(e.message || String(e), true); return undefined; } }
 
-const ROLE = { rep: "Party agent (supporters)", watch: "Watch room", hq: "Party leader", party_admin: "Party administrator", sys_admin: "System administrator", counter: "Presiding officer / poll clerk", media: "News media" };
+const ROLE = { rep: "Party agent (supporters)", watch: "Watch room", hq: "Party leader", party_admin: "Party administrator", sys_admin: "System administrator", counter: "Presiding officer / poll clerk", media: "News media", commission: "Electoral Commission office" };
 const RATINGS = [
   ["stronghold", "Our stronghold", 1], ["leaning", "Leaning our way", 0.6], ["competitive", "Competitive", 0],
   ["opponent_leaning", "Leaning to opponents", -0.6], ["opponent_stronghold", "Opponents' stronghold", -1], ["unrated", "Not rated", null],
@@ -254,7 +254,8 @@ function tabsFor(role) {
     party_admin: [["hq", "L3", "Our party"], ["watch", "L2", "Constituencies"], ["team", "ADM", "Team & sharing"]],
     counter: [["counter", "L1", "My station count"]],
     media: [bc, nat],
-    sys_admin: [["admin", "SYS", "System admin"], ["count", "CNT", "Counters & results"], ["media", "TV", "Media & poll times"], nat, bc] }[role] || [];
+    commission: [["stations", "EC", "Stations & incidents"], ["count", "PO", "Presiding officers"], nat, bc],
+    sys_admin: [["admin", "SYS", "System admin"], ["stations", "EC", "Commission view"], ["count", "PO", "Presiding officers & results"], ["media", "TV", "Media & poll times"], nat, bc] }[role] || [];
 }
 function paintShell() {
   const party = ME?.party;
@@ -268,7 +269,7 @@ function paintShell() {
   const disclaimer = "Independent monitoring platform, not the Electoral Office. Counts only: no names and no individual ballots are collected. Results shown are unofficial.";
   if (API.mode === "demo") {
     const d = API.demo;
-    $("#banner").innerHTML = `<b>DEMO MODE · SYNTHETIC DATA</b><span>View as:</span><select id="persona">${d.people.filter((p) => !["sys_admin", "media"].includes(p.role)).map((p) => `<option value="${p.id}" ${p.id === d.persona ? "selected" : ""}>${esc(p.full_name)}</option>`).join("")}</select>
+    $("#banner").innerHTML = `<b>DEMO MODE · SYNTHETIC DATA</b><span>View as:</span><select id="persona">${d.people.filter((p) => p.role !== "media").map((p) => `<option value="${p.id}" ${p.id === d.persona ? "selected" : ""}>${esc(p.full_name)}</option>`).join("")}</select>
       <button id="play">${d.playing ? "❚❚ Pause" : "▶ Play"}</button><select id="speed">${[1, 2, 5, 15].map((s) => `<option value="${s}" ${s === d.speed ? "selected" : ""}>${s} min/sec</option>`).join("")}</select>
       <button id="jump">Jump to 12:00</button><button id="jump2">Jump to 17:00 close</button><button id="jump3">Jump to 19:30 count</button><label class="row" style="gap:4px"><input type="checkbox" id="noSignal" ${window.VW_FORCE_OFFLINE ? "checked" : ""}> Simulate no signal</label><span class="small">${disclaimer}</span>`;
     $("#persona").onchange = (e) => d.setPersona(e.target.value);
@@ -370,7 +371,7 @@ function redeemScreen() {
 
 // ------------------------------------------------------------------ NATIONAL WATCH (shared — the same for everyone)
 const SRC = { counter: "Presiding officer / clerk", official: "Official poll book", party: "Party agents only" };
-const srcPill = (s) => (s === "official" ? '<span class="pill p-rec">OFFICIAL</span>' : s === "counter" ? '<span class="pill p-ok">COUNTER</span>' : s === "party" ? '<span class="pill p-stale">PARTY AGENTS</span>' : "");
+const srcPill = (s) => (s === "official" ? '<span class="pill p-rec">OFFICIAL</span>' : s === "counter" ? '<span class="pill p-ok">PRESIDING OFFICER</span>' : s === "party" ? '<span class="pill p-stale">PARTY AGENTS</span>' : "");
 // results helpers
 const leaderOf = (r) => { const cs = r.candidates || []; const tot = cs.reduce((a, c) => a + +c.votes, 0); if (!tot) return null;
   return { c: cs[0], second: cs[1], tot, margin: (cs[0].votes - (cs[1]?.votes || 0)) / tot }; };
@@ -938,7 +939,7 @@ async function viewTeam() {
 
 // ------------------------------------------------------------------ SYSTEM ADMIN
 async function viewAdmin() {
-  $("#main").innerHTML = `<div class="row" style="margin-bottom:12px"><b style="font-size:16px">System administration</b><span class="muted small">You manage parties and the official station list. You cannot see any party's private data.</span></div>
+  $("#main").innerHTML = `<div class="row" style="margin-bottom:12px"><b style="font-size:16px">System administration</b><span class="muted small">You manage parties, the Electoral Commission office and the official station list. You see every person and account, but no party's private numbers.</span></div>
   <div class="grid two">
     <div class="grid" style="align-content:start">
       <div class="card"><h3>Parties &amp; organisations</h3><div id="parties"></div>
@@ -950,6 +951,10 @@ async function viewAdmin() {
         <label class="f">Party</label><select class="inp" id="aParty"></select><label class="f">Person's name (optional)</label><input class="inp" id="aLabel" placeholder="e.g. John" maxlength="80">
         <button class="btn" style="margin-top:10px" id="aGo">Create invite</button>
         <button class="btn sm ghost" id="sysInv">Invite a second system administrator (needed to approve station imports)</button><div id="aOut" style="margin-top:10px"></div></div>
+      <div class="card"><h3>Electoral Commission office</h3>
+        <p class="small" style="margin-top:0">One login for the Commission office. They invite the presiding officers and poll clerks, and see every station's live count, count after the close, opening and closing, and incidents. You see the same on the <b>Commission view</b> tab.</p>
+        <label class="f">Name on the login (optional)</label><input class="inp" id="ecLabel" placeholder="e.g. Electoral Commission office" maxlength="80">
+        <button class="btn" style="margin-top:10px" id="ecGo">Invite the Electoral Commission office</button><div id="ecOut" style="margin-top:10px"></div></div>
       <div class="card"><h3>Invites &amp; administrators</h3><p class="small muted" style="margin-top:0">Made a mistake? <b>Cancel invite</b> stops a link that hasn't been used. <b>Remove access</b> locks out someone who already joined.</p><div class="tw" style="max-height:320px"><table><tbody id="admInv"></tbody></table></div></div>
       <div class="card"><h3>Practice stations</h3><p class="small" style="margin-top:0">Until the Electoral Office's official list is loaded there are no polling stations, so nobody can be invited to a station. Load <b>practice stations</b> (2 per constituency, named "Practice station … (not real)") to try everything and rehearse. It also adds a <b>practice candidate for every party</b> in each constituency (plus a practice independent in three), so you can rehearse count night and watch the map change colour. <b>Add the parties first.</b> Remove all of it before the real list and real candidates go in.</p>
         <div class="row"><button class="btn" id="prLoad">Load practice stations</button><button class="btn ghost warn" id="prClear">Remove practice stations</button></div></div>
@@ -960,6 +965,7 @@ async function viewAdmin() {
         <div class="row"><input type="file" id="csvFile" accept=".csv,text/csv"><button class="btn sm ghost" id="tmpl">Download template</button></div><div id="csvOut" class="small" style="margin-top:8px"></div>
         <h3 style="margin-top:14px">Uploads</h3><div class="tw" style="max-height:220px"><table><thead><tr><th>When</th><th class="r">Rows</th><th>Checks</th><th>Status</th><th></th></tr></thead><tbody id="batches"></tbody></table></div></div>
       <div class="card"><h3>Stations loaded per constituency</h3><div class="tw" style="max-height:330px"><table><thead><tr><th>Constituency</th><th class="r">Stations</th><th class="r">Electors listed</th></tr></thead><tbody id="stCounts"></tbody></table></div></div>
+      <div class="card"><h3>Everyone in the system</h3><p class="small muted" style="margin-top:0">Every person and account, by organisation. Names and jobs only: you never see what a party's people send.</p><div id="everyone"></div></div>
       <div class="card"><h3>System audit log</h3><div class="feed" id="sAudit"></div></div>
     </div></div>`;
   const invOut = (code, who, what) => { const link = `${location.origin}${location.pathname}#invite=${code}`; inviteSent($("#aOut"), { code, msg: inviteMsg(who, what, link), who: who || "them" }); };
@@ -967,6 +973,8 @@ async function viewAdmin() {
   $("#pGo").onclick = () => guard(async () => { const n = $("#pName").value.trim(), s = $("#pShort").value.trim(); if (!n || !s) throw new Error("Name and short name are required."); await API.createParty(n, s, $("#pColor").value); $("#pName").value = $("#pShort").value = ""; load(); }, "Party added.");
   $("#aGo").onclick = () => guard(async () => { if (!$("#aParty").value) throw new Error("Add the party first (box above)."); const who = $("#aLabel").value.trim(), pn = $("#aParty").selectedOptions[0].textContent;
     const code = await API.createInvite({ role: "party_admin", party: $("#aParty").value, label: who }); invOut(code, who ? `${who} (${pn})` : pn, `the Party administrator for ${pn}`); $("#aLabel").value = ""; load(); });
+  $("#ecGo").onclick = () => guard(async () => { const who = $("#ecLabel").value.trim() || "Electoral Commission office"; const code = await API.createInvite({ role: "commission", label: who });
+    const link = `${location.origin}${location.pathname}#invite=${code}`; inviteSent($("#ecOut"), { code, msg: inviteMsg(who, "the Electoral Commission office on VOTE WATCH DOMINICA. You invite the presiding officers and poll clerks and see every station's count and incidents", link), who }); $("#ecLabel").value = ""; load(); });
   $("#sysInv").onclick = () => guard(async () => { const code = await API.createInvite({ role: "sys_admin", label: "System administrator" }); invOut(code, "", "a System administrator"); load(); });
   $("#prLoad").onclick = () => guard(async () => { const n = await API.loadPracticeStations(); load(); toast(`${n} practice stations and practice candidates ready (all marked "not real").`); });
   $("#prClear").onclick = () => confirm("Remove all practice stations and practice candidates? Invites to them are cancelled and people assigned to them lose that station. Accounts stay.") && guard(async () => { await API.clearPracticeStations(); load(); }, "Practice stations and candidates removed.");
@@ -984,13 +992,19 @@ async function viewAdmin() {
     const keepP = $("#aParty").value; // never reset the person's choice while the list refreshes
     $("#aParty").innerHTML = ps.map((p) => `<option value="${p.id}" ${p.id === keepP ? "selected" : ""}>${esc(p.name)}</option>`).join("") || '<option value="">Add a party first (box above)</option>';
     const pShort = (id) => (ps.find((p) => p.id === id) || {}).short_name || "";
-    $("#admInv").innerHTML = mem.filter((m) => m.role !== "counter").map((m) => `<tr><td><b>${esc(m.full_name)}</b>${m.id === ME.id ? ' <span class="pill p-q">YOU</span>' : ""}</td><td class="small">${ROLE[m.role]} ${m.party_id ? "· " + esc(pShort(m.party_id)) : ""}</td><td>${m.active ? '<span class="pill p-ok">ACTIVE</span>' : '<span class="pill p-none">REMOVED</span>'}<div>${devCell(m.id, DV)}</div><div>${devBtns(m.id)}</div></td>
-      <td>${m.id === ME.id || !["party_admin", "sys_admin"].includes(m.role) ? "" : `<button class="btn sm ${m.active ? "warn" : ""}" data-act="${m.id}" data-on="${m.active ? 0 : 1}">${m.active ? "Remove access" : "Restore"}</button>`}</td></tr>`).join("") +
-      inv.filter((i) => !i.used_by && !i.revoked && i.role !== "counter" && new Date(i.expires_at) > new Date()).map((i) => `<tr><td>${esc(i.label || "(no name)")} <span class="small muted">${esc(i.code)}</span></td><td class="small">${ROLE[i.role]}${i.party_id ? " · " + esc(pShort(i.party_id)) : ""}</td><td><span class="pill p-unv">NOT USED YET</span></td>
+    $("#admInv").innerHTML = mem.filter((m) => ["party_admin", "sys_admin", "commission"].includes(m.role)).map((m) => `<tr><td><b>${esc(m.full_name)}</b>${m.id === ME.id ? ' <span class="pill p-q">YOU</span>' : ""}</td><td class="small">${ROLE[m.role]} ${m.party_id ? "· " + esc(pShort(m.party_id)) : ""}</td><td>${m.active ? '<span class="pill p-ok">ACTIVE</span>' : '<span class="pill p-none">REMOVED</span>'}<div>${devCell(m.id, DV)}</div><div>${devBtns(m.id)}</div></td>
+      <td>${m.id === ME.id || !["party_admin", "sys_admin", "commission"].includes(m.role) ? "" : `<button class="btn sm ${m.active ? "warn" : ""}" data-act="${m.id}" data-on="${m.active ? 0 : 1}">${m.active ? "Remove access" : "Restore"}</button>`}</td></tr>`).join("") +
+      inv.filter((i) => !i.used_by && !i.revoked && !["counter", "media"].includes(i.role) && new Date(i.expires_at) > new Date()).map((i) => `<tr><td>${esc(i.label || "(no name)")} <span class="small muted">${esc(i.code)}</span></td><td class="small">${ROLE[i.role]}${i.party_id ? " · " + esc(pShort(i.party_id)) : ""}</td><td><span class="pill p-unv">NOT USED YET</span></td>
       <td><button class="btn sm warn" data-rev="${esc(i.code)}">Cancel invite</button></td></tr>`).join("") || '<tr><td class="muted">No invites yet.</td></tr>';
     $$("#admInv [data-rev]").forEach((b) => (b.onclick = () => guard(async () => { await API.revokeInvite(b.dataset.rev); load(); }, "Invite cancelled. The link no longer works.")));
     $$("#admInv [data-act]").forEach((b) => (b.onclick = () => { if (b.dataset.on === "0" && !confirm("Remove this person's access now?")) return; guard(async () => { await API.setMemberActive(b.dataset.act, b.dataset.on === "1"); load(); }, "Access updated."); }));
     wireDev($("#admInv"), load);
+    { const orgs = [{ id: null, name: "Electoral Commission (no party)", color: "#555" }, ...ps], sname = (id) => (st.find((x) => x.id === id) || {}).official_code || "";
+      const where = (m) => (m.assignments || []).map((a) => a.station_id ? sname(a.station_id) : (CONSTS.find((c) => c.id === a.constituency_id) || {}).name || "").filter(Boolean).join(", ");
+      $("#everyone").innerHTML = orgs.map((o) => { const xs = mem.filter((m) => (m.party_id || null) === o.id && m.role !== "sys_admin" && m.role !== "media"); if (!xs.length) return "";
+        const by = {}; xs.forEach((m) => (by[m.role] = (by[m.role] || 0) + 1));
+        return `<details style="border-bottom:1px solid var(--line);padding:6px 0"><summary class="row" style="cursor:pointer"><span style="width:12px;height:12px;border-radius:50%;background:${esc(o.color)}"></span><b>${esc(o.name)}</b><span class="small muted">${xs.length} · ${Object.entries(by).map(([r, n]) => `${n} ${esc(ROLE[r] || r)}`).join(" · ")}</span></summary>
+          <div class="tw" style="max-height:240px"><table><tbody>${xs.map((m) => `<tr><td>${esc(m.full_name)}</td><td class="small">${esc(ROLE[m.role] || m.role)}</td><td class="small">${esc(where(m))}</td><td>${m.active ? '<span class="pill p-ok">ACTIVE</span>' : '<span class="pill p-none">REMOVED</span>'}</td></tr>`).join("")}</tbody></table></div></details>`; }).join("") || '<p class="muted small">Nobody yet.</p>'; }
     $("#batches").innerHTML = bs.map((b) => `<tr><td class="small">${new Date(b.uploaded_at).toLocaleString()}</td><td class="r">${b.row_count}</td><td>${b.errors.length ? `<span class="pill p-flag">${b.errors.length} problems</span>` : '<span class="pill p-ok">OK</span>'}</td><td>${b.status.toUpperCase()}</td>
       <td>${b.status === "pending" ? `${!b.errors.length && b.uploaded_by !== ME.id ? `<button class="btn sm" data-ap="${b.id}">Approve</button>` : b.uploaded_by === ME.id ? '<span class="small muted">needs 2nd admin</span>' : ""} <button class="btn sm ghost" data-rj="${b.id}">Reject</button>` : ""}</td></tr>`).join("") || '<tr><td colspan="5" class="muted">No uploads yet.</td></tr>';
     $$("[data-ap]").forEach((b) => (b.onclick = () => confirm("Load these stations into the live system?") && guard(async () => { await API.decideImport(b.dataset.ap, true); load(); }, "Stations loaded.")));
@@ -1000,22 +1014,79 @@ async function viewAdmin() {
   }
   REFRESH = null; await guard(load);
 }
+// ------------------------------------------------------------------ ELECTORAL COMMISSION: what every presiding officer / poll clerk has sent
+// The Commission office and the system administrator see the same screen. No party's data is on it.
+async function viewStations() {
+  const isSys = ME.role === "sys_admin";
+  if (!CONSTS.some((c) => c.id === SEL.ecC)) SEL.ecC = CONSTS[0]?.id ?? null;
+  SEL.ecInc = SEL.ecInc || "open";
+  $("#main").innerHTML = `<div class="row" style="margin-bottom:12px"><b style="font-size:16px">${isSys ? "Commission view" : "Electoral Commission office"}</b><span class="muted small">${isSys ? "Exactly what the Electoral Commission office sees. " : ""}What each presiding officer / poll clerk has sent: opening, live count, closing, count after the close, and incidents. No party's data is shown here.</span></div>
+  <div class="grid kpis" style="margin-bottom:14px">
+    <div class="card kpi k"><div class="l">Presiding officers / clerks</div><div class="v num" id="ecK1">—</div><div class="s" id="ecK1s"></div></div>
+    <div class="card kpi g"><div class="l">Stations opened</div><div class="v num" id="ecK2">—</div><div class="s" id="ecK2s"></div></div>
+    <div class="card kpi pu"><div class="l">Live count</div><div class="v num" id="ecK3">—</div><div class="s" id="ecK3s"></div></div>
+    <div class="card kpi r"><div class="l">Open incidents</div><div class="v num" id="ecK4">—</div><div class="s" id="ecK4s"></div></div>
+  </div>
+  <div class="card"><div class="row"><b>Station by station</b><select class="inp" id="ecC" style="max-width:240px;margin-left:auto">${CONSTS.map((c) => `<option value="${c.id}" ${c.id === SEL.ecC ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select><button class="btn sm ghost" id="ecCsv">Download (CSV)</button></div>
+    <div class="tw" style="margin-top:10px"><table><thead><tr><th>Station</th><th>Presiding officer / clerk</th><th>Opened</th><th class="r">Live count</th><th>Last sent</th><th>Closed</th><th>Count after close</th><th class="r">Incidents</th></tr></thead><tbody id="ecRows"></tbody></table></div></div>
+  <div class="card" style="margin-top:14px"><div class="row"><b>Incidents from presiding officers / clerks</b><div class="seg" id="ecIncMode" style="margin-left:auto"><button data-m="open" class="${SEL.ecInc === "open" ? "on" : ""}">Open</button><button data-m="all" class="${SEL.ecInc === "all" ? "on" : ""}">All</button></div></div><div id="ecInc" style="margin-top:8px"></div></div>`;
+  $("#ecC").onchange = (e) => { SEL.ecC = +e.target.value; load(); };
+  $$("#ecIncMode button").forEach((b) => (b.onclick = () => { SEL.ecInc = b.dataset.m; $$("#ecIncMode button").forEach((x) => x.classList.toggle("on", x === b)); load(); }));
+  let last = [];
+  $("#ecCsv").onclick = () => csv(`commission-${(cName(SEL.ecC) || "").replace(/\W+/g, "-").toLowerCase()}.csv`, [["station_code", "station", "presiding_officer", "opened", "live_count", "last_sent", "closed", "count_after_close_received", "ballots_counted", "open_incidents"], ...last]);
+  async function load() {
+    const cid = SEL.ecC;
+    const [mem, times, ns, res, nres, inc] = await Promise.all([API.members(), API.stationTimes(null), API.nationalStations(null), cid ? API.nationalStationResults(cid) : [], API.nationalResults(), API.incidents(null)]);
+    const clerks = mem.filter((m) => m.role === "counter" && m.active), byStation = {};
+    clerks.forEach((m) => (m.assignments || []).forEach((a) => a.station_id && (byStation[a.station_id] = (byStation[a.station_id] || []).concat(m.full_name))));
+    const T = Object.fromEntries(times.map((t) => [t.station_id, t])), R = Object.fromEntries(res.map((r) => [r.station_id, r]));
+    const clerkInc = inc.filter((i) => !i.party_id), openInc = clerkInc.filter((i) => i.status === "open");
+    const fromClerk = (n) => n.source === "counter" || n.source === "official";
+    const total = ns.length, withClerk = ns.filter((n) => byStation[n.station_id]).length;
+    $("#ecK1").textContent = `${withClerk} / ${total}`; $("#ecK1s").textContent = "stations with a presiding officer / clerk signed in";
+    $("#ecK2").textContent = `${times.filter((t) => t.opened_at).length} / ${total}`; $("#ecK2s").textContent = `${times.filter((t) => t.closed_at).length} closed`;
+    $("#ecK3").textContent = fmt(ns.filter(fromClerk).reduce((a, n) => a + (n.voted || 0), 0)); $("#ecK3s").textContent = `voted · ${ns.filter(fromClerk).length} stations reporting · ${nres.reduce((a, r) => a + (r.stations_counted || 0), 0)} counts after close received`;
+    $("#ecK4").textContent = openInc.length; $("#ecK4s").textContent = `${openInc.filter((i) => i.severity === "high").length} high · ${clerkInc.length} reported in all`;
+    const rows = ns.filter((n) => n.constituency_id === cid);
+    last = rows.map((n) => { const t = T[n.station_id] || {}, r = R[n.station_id], k = openInc.filter((i) => i.station_id === n.station_id).length;
+      return [n.official_code, n.station_name, (byStation[n.station_id] || []).join("; "), t.opened_at || "", fromClerk(n) ? n.voted : "", fromClerk(n) ? n.last_at : "", t.closed_at || "", r?.received_at || "", r?.total_ballots ?? "", k]; });
+    $("#ecRows").innerHTML = rows.map((n) => { const t = T[n.station_id] || {}, r = R[n.station_id], k = openInc.filter((i) => i.station_id === n.station_id).length, who = byStation[n.station_id];
+      return `<tr><td><b>${esc(n.official_code)}</b> <span class="small muted">${esc(n.station_name)}</span></td>
+        <td class="small">${who ? esc(who.join(", ")) : '<span class="pill p-none">NONE YET</span>'}</td>
+        <td class="small">${t.opened_at ? hhmm(t.opened_at) : "—"}</td>
+        <td class="r num">${fromClerk(n) ? fmt(n.voted) : "—"}</td>
+        <td>${fromClerk(n) ? `${t.closed_at ? '<span class="pill p-rec">FINAL</span>' : stationPill(n.last_at)} <span class="small muted">${hhmm(n.last_at)}</span>` : '<span class="pill p-none">NOT REPORTED</span>'}</td>
+        <td class="small">${t.closed_at ? hhmm(t.closed_at) : "—"}</td>
+        <td class="small">${r?.received_at ? `${srcPill(r.source)} ${hhmm(r.received_at)} · ${fmt(r.total_ballots)} ballots${(r.flags || []).length ? ' <span class="pill p-flag">⚠ CHECK</span>' : ""}` : "—"}</td>
+        <td class="r">${k ? `<span class="pill p-flag">${k}</span>` : "—"}</td></tr>`; }).join("") || `<tr><td colspan="8" class="muted small">No polling stations yet${isSys ? " (load practice stations on the System admin tab)" : " (the system administrator loads the official list)"}.</td></tr>`;
+    const stCode = Object.fromEntries(ns.map((n) => [n.station_id, n.official_code]));
+    const list = (SEL.ecInc === "open" ? openInc : clerkInc).slice(0, 100);
+    $("#ecInc").innerHTML = list.map((i) => `<div class="receipt"><div class="h"><span style="font-size:13px"><b>${esc(stCode[i.station_id] || "")}</b> · ${esc(cName(app_c(i.station_id, ns)))} · ${esc(i.category)}</span><span class="pill ${i.status === "open" ? (i.severity === "high" ? "p-flag" : "p-stale") : "p-ok"}">${i.status === "open" ? String(i.severity).toUpperCase() : "RESOLVED"}</span></div>
+      <div class="small muted">${hhmm(i.created_at)} · ${esc(i.description || "")}${i.resolution_note ? " · ✓ " + esc(i.resolution_note) : ""}</div>
+      ${i.status === "open" ? `<div class="row" style="margin-top:6px"><input class="inp" data-note="${i.id}" placeholder="What was done (optional)" maxlength="300" style="max-width:320px"><button class="btn sm" data-res="${i.id}">Mark resolved</button></div>` : ""}</div>`).join("") || `<p class="muted small">${SEL.ecInc === "open" ? "No open incidents." : "No incidents reported."}</p>`;
+    $$("#ecInc [data-res]").forEach((b) => (b.onclick = () => guard(async () => { const note = ($(`#ecInc [data-note="${b.dataset.res}"]`) || {}).value || ""; await API.resolveIncident(+b.dataset.res || b.dataset.res, note.trim()); load(); }, "Incident marked resolved.")));
+  }
+  const app_c = (sid, ns) => (ns.find((n) => n.station_id === sid) || {}).constituency_id;
+  REFRESH = load; await guard(load);
+}
 // ------------------------------------------------------------------ SYSTEM ADMIN: neutral counters, candidates, official figures
 async function viewCount() {
-  $("#main").innerHTML = `<div class="row" style="margin-bottom:12px"><b style="font-size:16px">Counters &amp; results</b><span class="muted small">Presiding officers and poll clerks, candidates, and official figures from the Electoral Office. You cannot see any party's private data.</span></div>
+  const isSys = ME.role === "sys_admin";
+  $("#main").innerHTML = `<div class="row" style="margin-bottom:12px"><b style="font-size:16px">${isSys ? "Presiding officers / poll clerks &amp; results" : "Presiding officers / poll clerks"}</b><span class="muted small">${isSys ? "Normally the Electoral Commission office invites the presiding officers and poll clerks; you can too, as a backup. Candidates and official figures are entered here." : "You invite one presiding officer or poll clerk per polling station. They report to you and to the national view only, never to a party."} No party's private data is shown here.</span></div>
   <div class="grid two">
     <div class="grid" style="align-content:start">
-      <div class="card"><h3>Invite a neutral station counter</h3>
-        <div class="explain"><b>What is a counter?</b> One trusted person inside each polling station who belongs to <b>no party</b>, ideally the presiding officer or poll clerk. Each time a voter is ticked off in the poll book they tap <b>+1</b> on their phone. That number is the true turnout every party sees on the National Watch.<br><span class="muted">No counters? That's fine: the National Watch then uses the parties' own agents' counts.</span></div>
+      <div class="card"><h3>Invite a presiding officer / poll clerk</h3>
+        <div class="explain"><b>Who is this?</b> The presiding officer or poll clerk inside each polling station, Electoral Commission staff, <b>no party</b>. They enter the <b>live count</b> (tap <b>+1</b> each time a voter is ticked off in the poll book), the <b>count after the close</b> (each candidate by name, rejected and spoilt ballots), <b>incidents</b> and the station opening and closing. Their numbers are the turnout every party sees on the National Watch. Party agents only send their own supporters.</div>
         <label class="f">Constituency</label><select class="inp" id="kC">${CONSTS.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join("")}</select>
         <label class="f">Polling station</label><select class="inp" id="kS"></select>
         <label class="f">Person's name (for your records)</label><input class="inp" id="kLabel" maxlength="80">
-        <button class="btn" style="margin-top:12px" id="kGo">Create counter invite</button><div id="kOut" style="margin-top:12px"></div></div>
-      <div class="card"><h3>Counters</h3><div class="tw" style="max-height:320px"><table><thead><tr><th>Name</th><th>Station</th><th>Status</th><th></th></tr></thead><tbody id="kRows"></tbody></table></div></div>
+        ${isSys ? '<p class="small muted" style="margin:8px 0 0">Backup only: the Electoral Commission office normally sends these. Both of you see every invite.</p>' : ""}
+        <button class="btn" style="margin-top:12px" id="kGo">Create invite</button><div id="kOut" style="margin-top:12px"></div></div>
+      <div class="card"><h3>Presiding officers / poll clerks</h3><div class="tw" style="max-height:320px"><table><thead><tr><th>Name</th><th>Station</th><th>Status</th><th></th></tr></thead><tbody id="kRows"></tbody></table></div></div>
     </div>
-    <div class="grid" style="align-content:start">
+    <div class="grid" style="align-content:start${isSys ? "" : ";display:none"}">
       <div class="card"><h3>Candidates</h3>
-        <p class="small muted" style="margin-top:0">Enter each constituency's candidates after Nomination Day, from the official list. They appear in the counters' results form and on the results map.</p>
+        <p class="small muted" style="margin-top:0">Enter each constituency's candidates after Nomination Day, from the official list. They appear in the presiding officer's count-after-close form and on the results map.</p>
         <label class="f">Constituency</label><select class="inp" id="dC">${CONSTS.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join("")}</select>
         <div id="dList" style="margin-top:8px"></div>
         <div class="grid" style="grid-template-columns:2fr 1.4fr;gap:6px;margin-top:10px"><div><label class="f">Candidate's name</label><input class="inp" id="dName" maxlength="120"></div>
@@ -1023,7 +1094,7 @@ async function viewCount() {
         <div class="grid" style="grid-template-columns:2fr auto auto;gap:6px;align-items:end" id="dIndWrap"><div><label class="f">Label (e.g. Independent)</label><input class="inp" id="dLabel" value="Independent" maxlength="40"></div><div><label class="f">Colour</label><input type="color" id="dColor" value="#8C8C8C" style="height:38px;width:50px;border:0"></div><div></div></div>
         <button class="btn" style="margin-top:10px" id="dGo">Add candidate</button></div>
       <div class="card"><h3>Official figures (Electoral Office)</h3>
-        <p class="small muted" style="margin-top:0">When the official poll-book turnout or the official station count is announced, enter it here. It replaces the counter's figure on the National Watch and is marked OFFICIAL.</p>
+        <p class="small muted" style="margin-top:0">When the official poll-book turnout or the official station count is announced, enter it here. It replaces the presiding officer's figure on the National Watch and is marked OFFICIAL.</p>
         <label class="f">Constituency</label><select class="inp" id="oC">${CONSTS.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join("")}</select>
         <label class="f">Polling station</label><select class="inp" id="oS"></select>
         <div class="seg" id="oMode" style="margin-top:10px"><button data-m="turnout" class="on">Official turnout</button><button data-m="results">Official station count</button></div>
@@ -1041,18 +1112,18 @@ async function viewCount() {
   $$("#oMode button").forEach((b) => (b.onclick = () => { oMode = b.dataset.m; $$("#oMode button").forEach((x) => x.classList.toggle("on", x === b)); oBody(); }));
   { const k = await fill("#kS", +$("#kC").value), o = await fill("#oS", +$("#oC").value); kStations = k; oStations = o; }
   $("#kGo").onclick = () => guard(async () => {
-    const sid = $("#kS").value; if (!sid) throw new Error("There are no polling stations yet. Load practice stations on the System admin tab first."); const st = kStations.find((x) => x.id === sid), label = $("#kLabel").value.trim();
+    const sid = $("#kS").value; if (!sid) throw new Error(isSys ? "There are no polling stations yet. Load practice stations on the System admin tab first." : "There are no polling stations yet. The system administrator loads the official list."); const st = kStations.find((x) => x.id === sid), label = $("#kLabel").value.trim();
     const code = await API.createInvite({ role: "counter", station: sid, label: label || "Counter " + st.official_code });
     const link = `${location.origin}${location.pathname}#invite=${code}`;
-    inviteSent($("#kOut"), { code, msg: inviteMsg(label, `the presiding officer / poll clerk at ${st.official_code} (${st.name}). You report for the Electoral Commission, not for any party: you tap +1 each time a voter is ticked off`, link), who: label || "the counter" });
+    inviteSent($("#kOut"), { code, msg: inviteMsg(label, `the presiding officer / poll clerk at ${st.official_code} (${st.name}). You report for the Electoral Commission, not for any party: you tap +1 each time a voter is ticked off`, link), who: label || "the presiding officer / clerk" });
     $("#kLabel").value = ""; loadCounters();
   });
   async function loadCounters() {
     const [mem, inv, all, DV] = await Promise.all([API.members(), API.invites(), API.stations(), API.memberDevices().catch(() => ({}))]); const stName = (id) => (all.find((s) => s.id === id) || {}).official_code || "—";
     $("#kRows").innerHTML = mem.filter((m) => m.role === "counter").map((m) => `<tr><td><b>${esc(m.full_name)}</b></td><td class="small">${esc((m.assignments || []).map((a) => stName(a.station_id)).join(", "))}</td><td>${m.active ? '<span class="pill p-ok">ACTIVE</span>' : '<span class="pill p-none">REMOVED</span>'}<div>${devCell(m.id, DV)}</div><div>${devBtns(m.id)}</div></td>
       <td><button class="btn sm ${m.active ? "warn" : ""}" data-act="${m.id}" data-on="${m.active ? 0 : 1}">${m.active ? "Remove access" : "Restore"}</button></td></tr>`).join("") +
-      inv.filter((i) => i.role === "counter" && !i.used_by && !i.revoked).map((i) => `<tr><td><code>${esc(i.code)}</code> ${esc(i.label || "")}</td><td class="small">${esc(stName(i.station_id))}</td><td><span class="pill p-unv">NOT USED YET</span></td><td><button class="btn sm warn" data-rev="${esc(i.code)}">Cancel invite</button></td></tr>`).join("") || '<tr><td colspan="4" class="muted">No counters yet.</td></tr>';
-    $$("#kRows [data-act]").forEach((b) => (b.onclick = () => { if (b.dataset.on === "0" && !confirm("Remove this counter's access now?")) return; guard(async () => { await API.setMemberActive(b.dataset.act, b.dataset.on === "1"); loadCounters(); }, "Access updated."); }));
+      inv.filter((i) => i.role === "counter" && !i.used_by && !i.revoked).map((i) => `<tr><td><code>${esc(i.code)}</code> ${esc(i.label || "")}</td><td class="small">${esc(stName(i.station_id))}</td><td><span class="pill p-unv">NOT USED YET</span></td><td><button class="btn sm warn" data-rev="${esc(i.code)}">Cancel invite</button></td></tr>`).join("") || '<tr><td colspan="4" class="muted">None invited yet.</td></tr>';
+    $$("#kRows [data-act]").forEach((b) => (b.onclick = () => { if (b.dataset.on === "0" && !confirm("Remove this presiding officer / clerk's access now?")) return; guard(async () => { await API.setMemberActive(b.dataset.act, b.dataset.on === "1"); loadCounters(); }, "Access updated."); }));
     $$("#kRows [data-rev]").forEach((b) => (b.onclick = () => guard(async () => { await API.revokeInvite(b.dataset.rev); loadCounters(); }, "Invite cancelled. The link no longer works.")));
     wireDev($("#kRows"), loadCounters);
   }
@@ -1083,7 +1154,7 @@ async function viewCount() {
       await resultsForm(el, st, { previous: offR, voted, official: true, onSent: () => setTimeout(oBody, 1500) });
     }
   }
-  oBody(); loadCands(); REFRESH = null; await guard(loadCounters);
+  if (isSys) { oBody(); loadCands(); } REFRESH = null; await guard(loadCounters);
 }
 
 function parseCSV(text) {
@@ -1174,7 +1245,7 @@ async function viewMedia() {
 }
 
 // ------------------------------------------------------------------ boot
-const VIEWS = { national: viewNational, station: viewStation, watch: viewWatch, hq: viewHQ, team: viewTeam, admin: viewAdmin, counter: viewCounter, count: viewCount, media: viewMedia, broadcast: () => window.viewBroadcast() };
+const VIEWS = { stations: viewStations, national: viewNational, station: viewStation, watch: viewWatch, hq: viewHQ, team: viewTeam, admin: viewAdmin, counter: viewCounter, count: viewCount, media: viewMedia, broadcast: () => window.viewBroadcast() };
 let booted = false, bootSeq = 0;
 async function boot() {
   const my = ++bootSeq, stale = () => my !== bootSeq; // only the most recent start-up may draw the screen
@@ -1193,7 +1264,7 @@ async function boot() {
     { // agents & counters: no live line, check every ~45 s; offices at most every 5 s; admin & broadcast every 3 s
       const phone = ME.role === "rep" || ME.role === "counter";
       API.setLive && API.setLive(!phone, phone ? 45000 : 15000);
-      REFRESH_GAP = phone ? 800 : (ME.role === "media" || ME.role === "sys_admin") ? 3000 : 5000; }
+      REFRESH_GAP = phone ? 800 : (ME.role === "media" || ME.role === "sys_admin" || ME.role === "commission") ? 3000 : 5000; }
     const invHere = (location.hash.match(/invite=([A-Z0-9-]+)/i) || [])[1];
     if (invHere && ME.role) { paintShell(); const tb = $("#tabs"); if (tb) tb.innerHTML = "";
       $("#main").innerHTML = `<div class="auth"><div class="card"><h2>This invite is for someone new</h2>
@@ -1205,9 +1276,9 @@ async function boot() {
       return; }
     if (!ME.role) { paintShell(); return redeemScreen(); }
     if (ME.active === false) { paintShell(); $("#main").innerHTML = '<div class="card">Your access has been removed. Contact your party administrator.</div>'; return; }
-    if (dv && dv.allowed === false) { paintShell(); const tb = $("#tabs"); if (tb) tb.innerHTML = ""; const who = ["counter", "media", "party_admin"].includes(ME.role) ? "the system administrator" : "your party administrator";
+    if (dv && dv.allowed === false) { paintShell(); const tb = $("#tabs"); if (tb) tb.innerHTML = ""; const who = ME.role === "counter" ? "the Electoral Commission office" : ["media", "party_admin", "commission"].includes(ME.role) ? "the system administrator" : "your party administrator";
       $("#main").innerHTML = `<div class="card" style="max-width:560px;margin:20px auto"><h3>🔒 This account is already in use on another device</h3>
-        <p>For safety, ${dv.limit === 1 ? "each polling agent and counter can use <b>one phone</b>" : `each person can use up to <b>${dv.limit} devices</b>`}. This ${esc(deviceLabel())} is not one of them, so nothing can be seen or sent from here.</p>
+        <p>For safety, ${dv.limit === 1 ? "each party agent and presiding officer / clerk can use <b>one phone</b>" : `each person can use up to <b>${dv.limit} devices</b>`}. This ${esc(deviceLabel())} is not one of them, so nothing can be seen or sent from here.</p>
         <p>Changed or lost your phone? Ask <b>${who}</b> to press <b>Reset device</b> next to your name, then tap <b>Try again</b>.</p>
         <p class="small muted">This attempt has been recorded with the time and internet address.</p>
         <div class="row"><button class="btn" id="dvAgain">Try again</button><button class="btn ghost" id="dvOut">Sign out</button></div></div>`;

@@ -40,13 +40,14 @@
   const trueVoted = (s, t) => { const x = Math.max(0, Math.min(1, (Math.min(t, CLOSE) - OPEN) / (CLOSE - OPEN))); return Math.round(s.electors_listed * sim[s.id].rate * (1 - Math.pow(1 - x, 1.7))); };
 
   const people = [
-    { id: "u-rep", full_name: "Polling agent · one station (Party One)", role: "rep", party_id: "pA", station: "RNO-1", email: "rep@demo" },
+    { id: "u-rep", full_name: "Party agent · our supporters, one station (Party One)", role: "rep", party_id: "pA", station: "RNO-1", email: "rep@demo" },
     { id: "u-cnt", full_name: "Presiding officer / poll clerk · one station", role: "counter", party_id: null, station: "RNO-2", email: "counter@demo" },
     { id: "u-watch", full_name: "Constituency room · Roseau North (Party One)", role: "watch", party_id: "pA", constituency: 15, email: "watch@demo" },
     { id: "u-hq", full_name: "Party leader · all of Dominica (Party One)", role: "hq", party_id: "pA", email: "hq@demo" },
     { id: "u-adminA", full_name: "Party office · team & invites (Party One)", role: "party_admin", party_id: "pA", email: "admin@demo" },
     { id: "u-adminB", full_name: "Party office (Party Two) · cannot see Party One", role: "party_admin", party_id: "pB", email: "adminb@demo" },
-    { id: "u-sys", full_name: "Demo System Admin", role: "sys_admin", party_id: null, email: "sys@demo" },
+    { id: "u-ec", full_name: "Electoral Commission office · presiding officers, counts, incidents", role: "commission", party_id: null, email: "ec@demo" },
+    { id: "u-sys", full_name: "System administrator · everything the Commission sees, plus accounts", role: "sys_admin", party_id: null, email: "sys@demo" },
     { id: "u-media", full_name: "Demo News Desk (DBS Radio)", role: "media", party_id: null, email: "media@demo" },
   ];
   const MEDIA = [{ user_id: "u-media", outlet: "DBS Radio (demo)", live: true }];
@@ -111,11 +112,11 @@
   const latestGood = (p, sid) => latest(p, sid, (st) => st === "unverified" || st === "reconciled");
   const latestRec = (p, sid) => latest(p, sid, (st) => st === "reconciled");
   const latestEst = (p, sid) => { for (let i = DB.est.length - 1; i >= 0; i--) if (DB.est[i].party_id === p && DB.est[i].station_id === sid) return DB.est[i]; return null; };
-  const canSeeStation = (sid) => { const u = me(); if (u?.role === "counter") return u.station === sid; if (!u || !u.party_id) return false; if (u.role === "hq" || u.role === "party_admin") return true;
+  const canSeeStation = (sid) => { const u = me(); if (u?.role === "counter") return u.station === sid; if (u?.role === "commission") return true; if (!u || !u.party_id) return false; if (u.role === "hq" || u.role === "party_admin") return true;
     if (u.role === "watch") return cOf(sid) === u.constituency; return u.station === sid; };
   const canSeeC = (cid) => { const u = me(); return u.role === "hq" || u.role === "party_admin" || (u.role === "watch" && u.constituency === cid); };
   const deny = (m) => { throw new Error(m || "Not permitted"); };
-  const canNat = () => { const u = me(); if (!u) return false; if (u.role === "hq" || u.role === "sys_admin") return true;
+  const canNat = () => { const u = me(); if (!u) return false; if (u.role === "hq" || u.role === "sys_admin" || u.role === "commission") return true;
     if (u.role === "media") { const m = MEDIA.find((x) => x.user_id === u.id); return !!m && u.active !== false && (m.live || simMin >= CLOSE); } return false; };
 
   const notSup = (arr, x) => !arr.some((y) => y.corrects_id === x.id);
@@ -224,8 +225,8 @@
       if (z.resultSent && !z.officialSent && z.officialAt <= simMin) { const r = latestResult(s.id);
         if (r) { z.officialSent = true; const save = simMin; simMin = Math.max(z.officialAt, CLOSE + 1); addResult(s.id, "sim-official", { ...r.votes }, r.rejected, "official"); simMin = save; } } });
     if (simMin <= CLOSE && Math.random() < dm * 0.01) {
-      const s = stations[Math.floor(Math.random() * stations.length)], p = Math.random() < 0.5 ? "pA" : "pB";
-      DB.inc.push({ id: nextId++, party_id: p, station_id: s.id, category: INC[Math.floor(Math.random() * INC.length)], severity: ["low", "medium", "high"][Math.floor(Math.random() * 3)],
+      const s = stations[Math.floor(Math.random() * stations.length)];
+      DB.inc.push({ id: nextId++, party_id: null, user_id: "sim-counter", station_id: s.id, category: INC[Math.floor(Math.random() * INC.length)], severity: ["low", "medium", "high"][Math.floor(Math.random() * 3)],
         description: "Simulated report", status: "open", created_at: nowIso() });
     }
   }
@@ -283,7 +284,7 @@
           from_counter: xs.filter((x) => x.source === "counter" || x.source === "official").length, from_party: xs.filter((x) => x.source === "party").length,
           last_at: xs.map((x) => x.last_at).filter(Boolean).sort().slice(-1)[0] || null,
           over_list: xs.filter((x) => x.over_list).length, disagreements: xs.filter((x) => x.disagreement).length,
-          shared_incidents: DB.inc.filter((i) => i.status === "open" && cOf(i.station_id) === c.id && parties.find((p) => p.id === i.party_id).share_incidents).length };
+          shared_incidents: DB.inc.filter((i) => i.status === "open" && cOf(i.station_id) === c.id && (parties.find((p) => p.id === i.party_id) || {}).share_incidents).length };
       }).sort((a, b) => a.name.localeCompare(b.name)));
     },
     nationalStations: (cid) => R(stations.filter((s) => (!cid || s.constituency_id === cid) && (canNat() || canSeeStation(s.id))).map(natStation)),
@@ -373,7 +374,8 @@
       }));
     },
     subLog(cid) { const p = me().party_id; return R(DB.subs.filter((s) => s.party_id === p && cOf(s.station_id) === cid && canSeeStation(s.station_id)).slice(-80).reverse().map(withStatus)); },
-    incidents(cid) { const p = me().party_id; return R(DB.inc.filter((i) => i.party_id === p && canSeeStation(i.station_id) && (!cid || cOf(i.station_id) === cid)).slice(-100).reverse()); },
+    incidents(cid) { const u = me(), ec = u.role === "commission" || u.role === "sys_admin", p = u.party_id;
+      return R(DB.inc.filter((i) => (ec ? !i.party_id : p && i.party_id === p && canSeeStation(i.station_id)) && (!cid || cOf(i.station_id) === cid)).slice(-100).reverse()); },
     myReports(sid) {
       const u = me(), p = u.party_id; if (!canSeeStation(sid)) deny();
       const mine = (x) => x.party_id === p && x.station_id === sid && (u.role !== "rep" || x.user_id === u.id);
@@ -401,7 +403,7 @@
       DB.recon.push({ submission_id: id, party_id: u.party_id, decision, by_user: u.id, note, at: nowIso() });
       if (decision !== "correction_requested") DB.inc.filter((i) => i.submission_id === id && i.status === "open").forEach((i) => { i.status = "resolved"; i.resolution_note = decision === "reconciled" ? "Accepted as reported" : "Rejected by watch room"; });
       audit("reconcile", "submission", id, { decision }); },
-    async resolveIncident(id, note) { const u = me(), i = DB.inc.find((x) => x.id === id && x.party_id === u.party_id); if (!i) deny();
+    async resolveIncident(id, note) { const u = me(), ec = u.role === "commission" || u.role === "sys_admin", i = DB.inc.find((x) => x.id === id && (ec ? !x.party_id : u.party_id && x.party_id === u.party_id)); if (!i) deny();
       i.status = "resolved"; i.resolution_note = note || "Resolved"; i.resolved_at = nowIso(); audit("resolve_incident", "incident", id); },
     notes() { const u = me(); if (!["hq", "party_admin", "watch"].includes(u.role)) return R([]); return R(DB.notes.filter((n) => n.party_id === u.party_id).slice().reverse()); },
     async addNote(body) { const u = me(); DB.notes.push({ id: nextId++, party_id: u.party_id, body, created_at: nowIso(), profiles: { full_name: u.full_name } }); },
@@ -409,11 +411,14 @@
     async setRating(cid, rating, note) { const u = me(); if (!["hq", "party_admin"].includes(u.role)) deny();
       const r = DB.ratings.find((x) => x.party_id === u.party_id && x.constituency_id === cid); if (r) { r.rating = rating; r.note = note; } else DB.ratings.push({ party_id: u.party_id, constituency_id: cid, rating, note }); },
     async setSharing(c, i) { const u = me(); if (u.role !== "party_admin") deny("Only the party administrator can change sharing"); Object.assign(party(), { share_counts: c, share_incidents: i }); audit("set_sharing", "party", u.party_id, { counts: c, incidents: i }); },
-    async createInvite(x) { const u = me(); const code = Math.random().toString(16).slice(2, 6).toUpperCase() + "-" + Math.random().toString(16).slice(2, 6).toUpperCase() + "-" + Math.random().toString(16).slice(2, 6).toUpperCase();
+    async createInvite(x) { const u = me();
+      const okRole = (u.role === "party_admin" && ["rep", "watch", "hq", "party_admin"].includes(x.role)) || (u.role === "sys_admin" && ["party_admin", "sys_admin", "counter", "commission"].includes(x.role)) || (u.role === "commission" && x.role === "counter");
+      if (!okRole) deny("Not permitted to create this invite");
+      const code = Math.random().toString(16).slice(2, 6).toUpperCase() + "-" + Math.random().toString(16).slice(2, 6).toUpperCase() + "-" + Math.random().toString(16).slice(2, 6).toUpperCase();
       if ((x.role === "rep" || x.role === "counter") && !x.station) deny("This invite needs a polling station"); if (x.role === "watch" && !x.constituency) deny("A watch room invite needs a constituency");
       DB.invites.push({ code, party_id: u.role === "sys_admin" ? x.party || null : u.party_id, role: x.role, station_id: x.station || null, constituency_id: x.constituency || null, label: x.label, created_at: nowIso(), expires_at: T(simMin + 14 * 1440), used_by: null, revoked: false });
       audit("create_invite", "invite", code, { role: x.role }); return code; },
-    invites() { const u = me(); return R(DB.invites.filter((i) => (u.role === "party_admin" && i.party_id === u.party_id) || (u.role === "sys_admin" && ["party_admin", "sys_admin", "counter", "media"].includes(i.role))).slice().reverse()); },
+    invites() { const u = me(); return R(DB.invites.filter((i) => (u.role === "party_admin" && i.party_id === u.party_id) || (u.role === "sys_admin" && ["party_admin", "sys_admin", "counter", "media", "commission"].includes(i.role)) || (u.role === "commission" && i.role === "counter")).slice().reverse()); },
     appSettings() { const u = me(), m = MEDIA.find((x) => x.user_id === u?.id);
       return R({ poll_open: T(OPEN), poll_close: T(CLOSE), polls_closed: simMin >= CLOSE, national: canNat(), media: m ? { outlet: m.outlet, live: m.live } : null }); },
     async setPollTimes() { if (me().role !== "sys_admin") deny(); deny("In the demo the poll times are fixed at 7:00 am and 5:00 pm."); },
@@ -437,7 +442,10 @@
     async loadPracticeStations() { if (me().role !== "sys_admin") deny(); return 0; },
     async clearPracticeStations() { if (me().role !== "sys_admin") deny(); return 0; },
     async revokeInvite(code) { const i = DB.invites.find((x) => x.code === code); if (i) i.revoked = true; },
-    members() { const u = me(); return R(people.filter((p) => (u.role === "party_admin" && p.party_id === u.party_id) || (u.role === "sys_admin" && ["party_admin", "sys_admin", "counter", "media"].includes(p.role)))
+    members() { const u = me();
+      // demo: every station's presiding officer / clerk, so the Commission's list is full (synthetic names)
+      const clerks = stations.filter((s) => sim[s.id].counter && s.id !== "RNO-2").map((s) => ({ id: "sim-c-" + s.id, full_name: "Demo clerk " + s.official_code, role: "counter", party_id: null, station: s.id }));
+      return R(people.concat(clerks).filter((p) => (u.role === "party_admin" && p.party_id === u.party_id) || u.role === "sys_admin" || (u.role === "commission" && p.role === "counter"))
       .map((p) => ({ id: p.id, full_name: p.full_name, role: p.role, active: p.active !== false, party_id: p.party_id, assignments: [p.station ? { station_id: p.station } : null, p.constituency ? { constituency_id: p.constituency } : null].filter(Boolean) }))); },
     async setMemberActive(id, a) { if (id === meId) deny("You cannot deactivate yourself"); const p = people.find((x) => x.id === id); if (p) p.active = a; },
     audit() { const u = me(); return R(DB.audit.filter((a) => (u.role === "party_admin" && a.party_id === u.party_id) || (u.role === "sys_admin" && !a.party_id)).slice(-200).reverse()); },
