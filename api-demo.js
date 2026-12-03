@@ -14,9 +14,9 @@
   const nowIso = () => T(simMin);
 
   const parties = [
-    { id: "pA", name: "Sample Party One (demo)", short_name: "SP1", color: "#8E44EC", share_counts: true, share_incidents: true },
-    { id: "pB", name: "Sample Party Two (demo)", short_name: "SP2", color: "#8B5A2B", share_counts: true, share_incidents: false },
-    { id: "pC", name: "Sample Party Three (demo)", short_name: "SP3", color: "#D9C29B", share_counts: true, share_incidents: false },
+    { id: "pA", name: "Sample Party One (demo)", short_name: "SP1", color: "#8E44EC", share_counts: false, share_incidents: false },
+    { id: "pB", name: "Sample Party Two (demo)", short_name: "SP2", color: "#8B5A2B", share_counts: false, share_incidents: false },
+    { id: "pC", name: "Sample Party Three (demo)", short_name: "SP3", color: "#D9C29B", share_counts: false, share_incidents: false },
   ];
   const constituencies = MAP.consts.map((c, i) => ({ id: i + 1, code: c.code, name: c.name }));
   const stations = [];
@@ -35,13 +35,13 @@
   const shareOf = (p, cid) => p === "pC" ? third[cid] : (p === "pA" ? lean[cid] : 1 - lean[cid]) * (1 - indep[cid] - third[cid]);
   const sim = {}; stations.forEach((s) => (sim[s.id] = { rate: 0.5 + rnd() * 0.28, next: { pA: OPEN + 10 + rnd() * 50, pB: OPEN + 10 + rnd() * 50, cnt: OPEN + 5 + rnd() * 15 },
     every: 30 + rnd() * 35, cntEvery: 8 + rnd() * 8, last: 0, coveredBy: rnd() < 0.85 ? ["pA", "pB"] : [rnd() < 0.5 ? "pA" : "pB"],
-    counter: rnd() < 0.6, miss: { pA: 0.955 + rnd() * 0.04, pB: 0.955 + rnd() * 0.04 }, recog: { pA: 0.78 + rnd() * 0.3, pB: 0.78 + rnd() * 0.3 },
+    counter: (rnd(), true), /* every station has a presiding officer / poll clerk reporting */ miss: { pA: 0.955 + rnd() * 0.04, pB: 0.955 + rnd() * 0.04 }, recog: { pA: 0.78 + rnd() * 0.3, pB: 0.78 + rnd() * 0.3 },
     resultAt: CLOSE + 35 + rnd() * 190 }));
   const trueVoted = (s, t) => { const x = Math.max(0, Math.min(1, (Math.min(t, CLOSE) - OPEN) / (CLOSE - OPEN))); return Math.round(s.electors_listed * sim[s.id].rate * (1 - Math.pow(1 - x, 1.7))); };
 
   const people = [
     { id: "u-rep", full_name: "Polling agent · one station (Party One)", role: "rep", party_id: "pA", station: "RNO-1", email: "rep@demo" },
-    { id: "u-cnt", full_name: "Neutral counter · one station", role: "counter", party_id: null, station: "RNO-2", email: "counter@demo" },
+    { id: "u-cnt", full_name: "Presiding officer / poll clerk · one station", role: "counter", party_id: null, station: "RNO-2", email: "counter@demo" },
     { id: "u-watch", full_name: "Constituency room · Roseau North (Party One)", role: "watch", party_id: "pA", constituency: 15, email: "watch@demo" },
     { id: "u-hq", full_name: "Party leader · all of Dominica (Party One)", role: "hq", party_id: "pA", email: "hq@demo" },
     { id: "u-adminA", full_name: "Party office · team & invites (Party One)", role: "party_admin", party_id: "pA", email: "admin@demo" },
@@ -343,7 +343,8 @@
       const r = addResult(x.station, u.id, x.votes, x.rejected, src, { key: x.key, corrects_id: x.corrects || null, reason: x.reason, party_id: src === "party" ? u.party_id : null }); audit("submit_results", "station_result", r.id);
       return R({ duplicate: false, id: r.id, received_at: r.received_at, flags: r.flags }); },
     myCounts(sid) { const u = me(), mine = (x) => x.station_id === sid && (u.role === "sys_admin" || x.user_id === u.id);
-      return R({ counts: DB.counts.filter(mine).reverse().map((c) => ({ ...c, superseded: !notSup(DB.counts, c) })), results: DB.results.filter(mine).reverse().map((r) => ({ ...r, superseded: !notSup(DB.results, r) })) }); },
+      return R({ counts: DB.counts.filter(mine).reverse().map((c) => ({ ...c, superseded: !notSup(DB.counts, c) })), results: DB.results.filter(mine).reverse().map((r) => ({ ...r, superseded: !notSup(DB.results, r) })),
+        incidents: DB.inc.filter((i) => i.station_id === sid && i.user_id === u.id).slice().reverse() }); },
     async setTarget(sid, n) { const u = me(); if (!["hq", "party_admin", "watch"].includes(u.role) || !canSeeStation(sid)) deny(); const k = u.party_id + "|" + sid; n === null ? DB.targets.delete(k) : DB.targets.set(k, n); audit("set_expected", "station", sid); },
     async myTarget(sid) { const u = me(); if (!u.party_id || !canSeeStation(sid)) return null; return DB.targets.get(u.party_id + "|" + sid) ?? null; },
     partySummary() {
@@ -391,10 +392,10 @@
       const k = u.party_id + "|e|" + x.key; if (DB.keys.has(k)) return R({ duplicate: true }); DB.keys.add(k);
       const e = { id: nextId++, party_id: u.party_id, station_id: x.station, user_id: u.id, client_key: x.key, estimated_supporters: x.estimate, confidence: x.confidence, note: x.note, received_at: nowIso() };
       DB.est.push(e); audit("submit_estimate", "support_estimate", e.id); return R({ duplicate: false, id: e.id, received_at: e.received_at }); },
-    async reportIncident(x) { const u = me(); if (!canSeeStation(x.station)) deny();
+    async reportIncident(x) { const u = me(); if (!canSeeStation(x.station)) deny(); if (u.role !== "counter") throw new Error("Incidents are reported by the presiding officer or poll clerk.");
       const k = u.party_id + "|i|" + x.key; if (DB.keys.has(k)) return R({ duplicate: true }); DB.keys.add(k);
       const i = { id: nextId++, party_id: u.party_id, station_id: x.station, user_id: u.id, client_key: x.key, category: x.category, severity: x.severity, description: x.description, status: "open", created_at: nowIso() };
-      DB.inc.push(i); audit("report_incident", "incident", i.id); return R({ duplicate: false, id: i.id }); },
+      DB.inc.push(i); audit("report_incident", "incident", i.id); return R({ duplicate: false, id: i.id, received_at: i.created_at }); },
     async reconcile(id, decision, note) { const u = me(), s = DB.subs.find((x) => x.id === id && x.party_id === u.party_id);
       if (!s || !["watch", "hq", "party_admin"].includes(u.role) || !canSeeStation(s.station_id)) deny();
       DB.recon.push({ submission_id: id, party_id: u.party_id, decision, by_user: u.id, note, at: nowIso() });

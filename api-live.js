@@ -102,12 +102,14 @@
     correctCount: (x) => rpc("correct_count", { p_original: x.original, p_client_key: x.key, p_voted: x.voted, p_reason: x.reason }),
     submitResults: (x) => rpc("submit_results", { p_station: x.station, p_client_key: x.key, p_votes: x.votes, p_rejected: x.rejected, p_corrects: x.corrects || null, p_reason: x.reason || null }),
     async myCounts(stationId) {
-      const [c, r] = await Promise.all([
+      const me = (await sb.auth.getUser()).data.user?.id;
+      const [c, r, i] = await Promise.all([
         sb.from("station_counts").select("*").eq("station_id", stationId).order("received_at", { ascending: false }).limit(100),
         sb.from("station_results").select("*").eq("station_id", stationId).order("received_at", { ascending: false }).limit(20),
+        sb.from("incidents").select("*").eq("station_id", stationId).eq("user_id", me).order("created_at", { ascending: false }).limit(50),
       ]);
       const counts = ok(c), results = ok(r), cor = new Set(counts.map((x) => x.corrects_id).filter(Boolean)), rcor = new Set(results.map((x) => x.corrects_id).filter(Boolean));
-      return { counts: counts.map((x) => ({ ...x, superseded: cor.has(x.id) })), results: results.map((x) => ({ ...x, superseded: rcor.has(x.id) })) };
+      return { counts: counts.map((x) => ({ ...x, superseded: cor.has(x.id) })), results: results.map((x) => ({ ...x, superseded: rcor.has(x.id) })), incidents: i.error ? [] : (i.data || []) };
     },
     setTarget: (station, expected) => rpc("set_station_target", { p_station: station, p_expected: expected }),
     async myTarget(stationId) { const r = ok(await sb.from("party_station_targets").select("expected").eq("station_id", stationId).maybeSingle()); return r ? r.expected : null; },

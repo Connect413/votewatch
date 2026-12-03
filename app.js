@@ -27,7 +27,7 @@ function devCell(id, D) { const d = D && D[id]; if (!d) return '<span class="sma
   return `<span class="small">${d.devices ? d.devices + (d.devices > 1 ? " devices" : " device") : "not signed in yet"}${d.last_ip ? " · " + esc(d.last_ip) : ""}${d.last_seen ? " · " + hhmm(d.last_seen) : ""}</span>${d.refused ? ` <span class="pill p-flag" title="Someone tried to use this account on another device">${d.refused} REFUSED</span>` : ""}`; }
 const devBtns = (id) => (id === ME.id ? "" : `<button class="btn sm ghost" data-dlog="${id}">Sign-in log</button> <button class="btn sm ghost" data-dreset="${id}">Reset device</button>`);
 const ACT = { opened_app: "Opened the app", new_device: "New device registered", device_refused: "⚠ REFUSED: another device", devices_reset: "Devices reset by administrator",
-  sent_submissions: "Sent a turnout count", sent_support_estimates: "Sent supporters figure", sent_incidents: "Reported an incident", sent_station_counts: "Sent a neutral count",
+  sent_submissions: "Sent a turnout count", sent_support_estimates: "Sent supporters figure", sent_incidents: "Reported an incident", sent_station_counts: "Sent a live count (presiding officer / clerk)",
   sent_station_results: "Sent the count after close", sent_station_events: "Sent opening/closing time" };
 function wireDev(root, reload) {
   $$("[data-dreset]", root).forEach((b) => (b.onclick = () => { if (!confirm("Reset this person's device?\n\nUse this when they changed or lost their phone. The next phone or computer they open the app on becomes their device, and the old one stops working.")) return;
@@ -50,7 +50,7 @@ const tallySendKey = (kind, sid, T) => { if (T.keyFor !== T.n || !T.key) { T.key
 function toast(msg, err) { const t = $("#toast"); t.textContent = msg; t.classList.toggle("err", !!err); t.classList.add("on"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("on"), err ? 5000 : 3000); }
 async function guard(fn, okMsg) { try { const r = await fn(); if (okMsg) toast(okMsg); return r; } catch (e) { toast(e.message || String(e), true); return undefined; } }
 
-const ROLE = { rep: "Station representative", watch: "Watch room", hq: "Party leader", party_admin: "Party administrator", sys_admin: "System administrator", counter: "Neutral station counter", media: "News media" };
+const ROLE = { rep: "Party agent (supporters)", watch: "Watch room", hq: "Party leader", party_admin: "Party administrator", sys_admin: "System administrator", counter: "Presiding officer / poll clerk", media: "News media" };
 const RATINGS = [
   ["stronghold", "Our stronghold", 1], ["leaning", "Leaning our way", 0.6], ["competitive", "Competitive", 0],
   ["opponent_leaning", "Leaning to opponents", -0.6], ["opponent_stronghold", "Opponents' stronghold", -1], ["unrated", "Not rated", null],
@@ -64,7 +64,7 @@ const PARTY_PRESETS = [
   ["Independent – (type the candidate's name)", "IND", "#8C8C8C", "independent candidate: their own private workspace"],
 ];
 const JOBS = { inside: { short: "inside: live count", long: "INSIDE the station: tap +1 for every person who votes" },
-  outside: { short: "outside: our supporters", long: "OUTSIDE the station: tap +1 for every supporter of ours you recognise going in" },
+  outside: { short: "our supporters", long: "OUR SUPPORTERS: tap +1 for every supporter of ours you recognise coming to vote, then send it to the office" },
   both: { short: "inside + outside", long: "live count of all voters AND our supporters" } };
 // One clear "send it" panel for every invite: WhatsApp, email, text message or copy, and what happens next
 function inviteSent(el, { code, msg, who }) {
@@ -369,7 +369,7 @@ function redeemScreen() {
 }
 
 // ------------------------------------------------------------------ NATIONAL WATCH (shared — the same for everyone)
-const SRC = { counter: "Neutral counter", official: "Official poll book", party: "Party agents only" };
+const SRC = { counter: "Presiding officer / clerk", official: "Official poll book", party: "Party agents only" };
 const srcPill = (s) => (s === "official" ? '<span class="pill p-rec">OFFICIAL</span>' : s === "counter" ? '<span class="pill p-ok">COUNTER</span>' : s === "party" ? '<span class="pill p-stale">PARTY AGENTS</span>' : "");
 // results helpers
 const leaderOf = (r) => { const cs = r.candidates || []; const tot = cs.reduce((a, c) => a + +c.votes, 0); if (!tot) return null;
@@ -379,7 +379,7 @@ async function viewNational() {
   if (SETTINGS && !SETTINGS.national) { $("#main").innerHTML = `<div class="card"><h3>National Watch</h3><p>${SETTINGS.media && !SETTINGS.media.live ? `Your package opens the national picture when the polls close${SETTINGS.poll_close ? " at " + hhmm(SETTINGS.poll_close) : ""}.` : "The National Watch is for party leaders and the system administrator."}</p></div>`; return; }
   if (!SEL.natView) SEL.natView = "turnout";
   $("#main").innerHTML = `
-  <div class="row" style="margin-bottom:10px"><b style="font-size:16px">National Watch</b><span class="muted small">One shared picture, identical for every party. Turnout comes from the official poll book or a neutral counter where there is one, otherwise from the party agents inside the station. Party supporter numbers are never shown here.</span></div>
+  <div class="row" style="margin-bottom:10px"><b style="font-size:16px">National Watch</b><span class="muted small">One shared picture, identical for every party. Turnout comes only from the presiding officers and poll clerks (or the official figure). Party figures are never used here, and party supporter numbers are never shown.</span></div>
   <div class="seg noprint" id="natView" style="margin-bottom:12px"><button data-v="turnout">🗳 Turnout · who is going</button><button data-v="stations">🏫 By polling station</button><button data-v="results">📊 Results · the count after close</button></div>
   <div id="natBody"></div>`;
   $$("#natView button").forEach((b) => { b.classList.toggle("on", b.dataset.v === SEL.natView); b.onclick = () => { SEL.natView = b.dataset.v; SEL.natC = null; viewNational(); }; });
@@ -403,7 +403,7 @@ async function natStations() {
     <div class="tw" style="max-height:620px"><table><thead><tr>
       <th data-s="code" class="click">Station</th><th data-s="cons" class="click">Constituency</th><th data-s="reg" class="r click">Registered</th><th data-s="voted" class="r click">Voted</th>
       <th data-s="notyet" class="r click">Not yet voted</th><th data-s="pct" class="click">Turnout</th><th>From</th><th data-s="at" class="r click">Updated</th></tr></thead><tbody id="pRows"></tbody></table></div>
-    <p class="small muted" style="margin-bottom:0">Tap a column heading to sort. Registered voters come from the Electoral Office's 2026 register (numbers only, no names). "—" means the station shares its polling district with another village, so the register does not give it a separate number; the district and constituency limits still apply. "Voted" is one figure per station: presiding officer / official figure first, then the neutral counter, then (backup) the party agents.</p></div>`;
+    <p class="small muted" style="margin-bottom:0">Tap a column heading to sort. Registered voters come from the Electoral Office's 2026 register (numbers only, no names). "—" means the station shares its polling district with another village, so the register does not give it a separate number; the district and constituency limits still apply. "Voted" is one figure per station: the official figure where entered, otherwise the presiding officer's or poll clerk's live count. Party figures are never used.</p></div>`;
   $("#pC").value = S.c; $("#pQ").value = S.q;
   let all = [];
   const key = (s) => ({ code: s.official_code, cons: cName(s.constituency_id), reg: s.electors_listed ?? -1, voted: s.voted ?? -1,
@@ -469,11 +469,11 @@ async function natTurnout() {
     const el = $("#natDrill"); if (!SEL.natC) return el.classList.add("hide");
     const [st, tms] = await Promise.all([API.nationalStations(SEL.natC), API.stationTimes(SEL.natC).catch(() => [])]); el.classList.remove("hide");
     const tm = (id) => tms.find((t) => t.station_id === id) || {};
-    el.innerHTML = `<h3>${esc(cName(SEL.natC))} · stations <span class="sp"><button class="btn sm ghost" id="dClose">Close</button></span></h3><div class="tw" style="max-height:320px"><table><thead><tr><th>Station</th><th class="r">Voted</th><th class="r">Registered</th><th class="r">%</th><th>Figure from</th><th>Party agents' own counts</th><th class="r">Opened</th><th class="r">Closed</th><th class="r">Updated</th></tr></thead><tbody>${
+    el.innerHTML = `<h3>${esc(cName(SEL.natC))} · stations <span class="sp"><button class="btn sm ghost" id="dClose">Close</button></span></h3><div class="tw" style="max-height:320px"><table><thead><tr><th>Station</th><th class="r">Voted</th><th class="r">Registered</th><th class="r">%</th><th>Figure from</th><th class="r">Opened</th><th class="r">Closed</th><th class="r">Updated</th></tr></thead><tbody>${
       st.map((s) => `<tr><td><b>${esc(s.official_code)}</b> <span class="muted small">${esc(s.station_name)}</span>${s.over_list ? ' <span class="pill p-flag">ABOVE REGISTER</span>' : ""}${s.disagreement ? ' <span class="pill p-flag">FIGURES DISAGREE</span>' : ""}</td>
         <td class="r num"><b>${fmt(s.voted)}</b></td><td class="r num">${fmt(s.electors_listed)}</td><td class="r num">${pct(s.voted, s.electors_listed)}</td><td>${s.voted === null ? stationPill(null) : srcPill(s.source)}</td>
-        <td class="small">${(s.party_figures || []).map((f) => `<span class="lg"><i style="background:${esc(f.color)}"></i>${esc(f.party)} ${fmt(f.attendance)}</span>`).join(" ") || '<span class="muted">—</span>'}</td><td class="r num">${hhmm(tm(s.station_id).opened_at)}</td><td class="r num">${hhmm(tm(s.station_id).closed_at)}</td><td class="r num">${hhmm(s.last_at)}</td></tr>`).join("") || '<tr><td colspan="9" class="muted">No stations loaded for this constituency yet.</td></tr>'}</tbody></table></div>
-      <p class="small muted" style="margin-bottom:0">"Voted" is one figure per station: the official poll book if entered, otherwise the neutral counter, otherwise (backup) the highest count from party agents who share. Each party's own count is listed beside it so any difference is visible.</p>`;
+        <td class="r num">${hhmm(tm(s.station_id).opened_at)}</td><td class="r num">${hhmm(tm(s.station_id).closed_at)}</td><td class="r num">${hhmm(s.last_at)}</td></tr>`).join("") || '<tr><td colspan="8" class="muted">No stations loaded for this constituency yet.</td></tr>'}</tbody></table></div>
+      <p class="small muted" style="margin-bottom:0">"Voted" is one figure per station: the official poll book if entered, otherwise the presiding officer's or poll clerk's live count. Party figures are never used.</p>`;
     $("#dClose").onclick = () => { SEL.natC = null; el.classList.add("hide"); paint(); };
   }
   function paint() {
@@ -490,7 +490,7 @@ async function natTurnout() {
     const v = T("voted"), el = T("electors_listed"), rep = T("stations_reporting"), tot = T("stations_total");
     $("#kObs").textContent = fmt(v); $("#kObsS").textContent = el ? `${pct(v, el)} of ${fmt(el)} registered` : "register not loaded yet";
     $("#kRem").textContent = el ? fmt(Math.max(0, el - v)) : "—"; $("#kRemS").textContent = el ? "registered voters not yet recorded" : "";
-    $("#kSt").textContent = `${rep} / ${tot}`; $("#kStS").textContent = `${T("from_counter")} by neutral counter · ${T("from_party")} by party agents only`;
+    $("#kSt").textContent = `${rep} / ${tot}`; $("#kStS").textContent = `${T("from_counter")} by presiding officer / clerk`;
     $("#kAl").textContent = fmt(rows.reduce((a, r) => a + alerts(r), 0));
     $("#natRows").innerHTML = rows.map((r) => `<tr class="click" data-id="${r.constituency_id}"><td><b>${esc(r.name)}</b></td><td class="r num"><b>${fmt(r.voted)}</b></td><td class="r num">${fmt(r.electors_listed)}</td><td class="r num">${r.electors_listed ? fmt(Math.max(0, r.electors_listed - r.voted)) : "—"}</td>
       <td><div class="row" style="gap:6px;flex-wrap:nowrap"><div class="bar"><i style="width:${r.electors_listed ? Math.min(100, (r.voted / r.electors_listed) * 100) : 0}%"></i></div><span class="small num">${pct(r.voted, r.electors_listed)}</span></div></td>
@@ -511,7 +511,7 @@ async function natTurnout() {
 
 async function natResults() {
   $("#natBody").innerHTML = `
-  <div class="receipt" style="margin-bottom:12px;border-color:#EFD978;background:#FFFBE6"><b>UNOFFICIAL.</b> Station-by-station count totals: the official sheet where entered, otherwise the neutral counter, otherwise the party agents who witnessed the count. Only the Electoral Office declares the result. No individual ballots are recorded, only each station's totals.</div>
+  <div class="receipt" style="margin-bottom:12px;border-color:#EFD978;background:#FFFBE6"><b>UNOFFICIAL.</b> Station-by-station count totals: the official sheet where entered, otherwise the count sent by the presiding officer or poll clerk. Only the Electoral Office declares the result. No individual ballots are recorded, only each station's totals.</div>
   <div class="grid kpis" style="margin-bottom:14px">
     <div class="card kpi k"><div class="l">Stations counted</div><div class="v num" id="rSt">—</div><div class="s" id="rStS"></div></div>
     <div class="card kpi pu"><div class="l">Ballots counted</div><div class="v num" id="rBal">—</div><div class="s" id="rBalS"></div></div>
@@ -579,134 +579,58 @@ async function natResults() {
 
 // ------------------------------------------------------------------ REP: my station (mobile first)
 async function viewStation() {
-  const sts = ME.stations; if (!sts.length) { $("#main").innerHTML = '<div class="card">You are not assigned to a polling station yet. Ask your party administrator.</div>'; return; }
+  // Party agent: sends this party's supporters only. Turnout, the count, incidents and opening/closing are entered by
+  // the presiding officer or poll clerk (Electoral Commission side), never by a party.
+  const sts = ME.stations; if (!sts.length) { $("#main").innerHTML = '<div class="card">You are not assigned to a polling station yet. Ask your party office.</div>'; return; }
   if (!sts.find((s) => s.id === SEL.repStation)) SEL.repStation = sts[0].id;
-  const st = sts.find((s) => s.id === SEL.repStation), P = ME.party, job = localStorage.getItem("vw_job") || "both";
-  if (!SEL.repTabSet) { SEL.repTab = job === "outside" ? "support" : "turnout"; SEL.repTabSet = true; }
+  const st = sts.find((s) => s.id === SEL.repStation), P = ME.party;
   $("#main").innerHTML = `<div class="rep">
     ${sts.length > 1 ? `<select class="inp" id="stSel" style="margin-bottom:10px">${sts.map((s) => `<option value="${s.id}" ${s.id === st.id ? "selected" : ""}>${esc(s.official_code)} — ${esc(s.name)}</option>`).join("")}</select>` : ""}
-    <div class="receipt"><div class="h"><span>${esc(st.official_code)}</span><span class="pill p-ok">ASSIGNED</span></div><div>${esc(st.name)}</div><div class="muted small">${esc(st.district || "")} · ${esc(cName(st.constituency_id))}${st.electors_listed ? ` · ${fmt(st.electors_listed)} electors on list` : ""}</div></div>
-    <div id="ocBox"></div><div id="outbox"></div>
-    <div class="rtabs">${job === "outside" ? "" : '<button data-t="turnout">Live count</button>'}<button data-t="support" class="priv">🔒 Our supporters</button>${job === "outside" ? '<button data-t="turnout">Live count</button>' : ""}${job === "outside" ? "" : '<button data-t="results">Count after close</button>'}<button data-t="incident">Incident</button><button data-t="history">My reports</button></div>
-    <div id="repBody"></div></div>`;
+    <div class="receipt"><div class="h"><span>${esc(st.official_code)}</span><span class="pill p-ok">ASSIGNED</span></div><div>${esc(st.name)}</div><div class="muted small">${esc(st.district || "")} · ${esc(cName(st.constituency_id))}${st.electors_listed ? ` · ${fmt(st.electors_listed)} registered voters` : ""}</div></div>
+    <div id="outbox"></div><div id="repBody"></div></div>`;
   $("#stSel") && ($("#stSel").onchange = (e) => { SEL.repStation = e.target.value; viewStation(); });
-  openClose($("#ocBox"), st);
-  $$(".rtabs button").forEach((b) => (b.onclick = () => { SEL.repTab = b.dataset.t; tab(); }));
   let mine = { subs: [], estimates: [], incidents: [] };
-  const lastGood = () => mine.subs.find((s) => s.status !== "superseded" && s.status !== "rejected");
   const lastEst = () => mine.estimates[0];
-  async function loadMine() { mine = await API.myReports(st.id); const l1 = lastGood(), e1 = lastEst(), Ta = tallyGet("att", st.id), Ts = tallyGet("sup", st.id);
-    if (SEL.repTab === "history" || (SEL.repTab === "turnout" && l1 && l1.attendance > Ta.n && !Ta.touched) || (SEL.repTab === "support" && e1 && e1.estimated_supporters > Ts.n)) tab(); else { const l = $("#lastTot"); if (l) l.innerHTML = lastTotHtml(); } }
-  const lastTotHtml = () => { const l = lastGood(); return l ? `${fmt(l.attendance)} <span class="small muted">at ${hhmm(l.received_at)}</span> ${statusPill(l.status)}` : '<span class="muted">No report yet</span>'; };
+  async function loadMine() { mine = await API.myReports(st.id); const e1 = lastEst(), Ts = tallyGet("sup", st.id), el = $("#lastSent");
+    if (e1 && e1.estimated_supporters > Ts.n) paint(); else if (el) el.innerHTML = lastSentHtml(); }
+  const lastSentHtml = () => { const e = lastEst(); return e ? `${fmt(e.estimated_supporters)} · ${hhmm(e.received_at)}` : "—"; };
   function confirmBox(r, retry) {
     const el = $("#sendMsg");
     if (r.queued) el.innerHTML = `<div class="outbox"><b>⏳ No signal — saved on this phone.</b> It will send automatically. Don't type it again.</div>`;
     else if (r.duplicate) el.innerHTML = `<div class="receipt" style="border-color:#F1B8BF"><b>Already received</b> — this exact report reached the server earlier. It was not counted twice.</div>`;
-    else el.innerHTML = `<div class="receipt" style="border-color:#9CD3B3"><b>✓ Received by the server at ${hhmm(r.received_at)}</b> · ref ${esc(r.id)}${r.flags?.length ? `<div class="small" style="color:var(--red)">⚠ Sent to your watch room to check: ${esc(r.flags.join("; "))}</div>` : ""}<div class="row" style="margin-top:6px"><button class="btn sm ghost" id="again">New report</button></div></div>`;
-    $("#again") && ($("#again").onclick = retry);
+    else el.innerHTML = `<div class="receipt" style="border-color:#9CD3B3"><b>✓ Received by your office at ${hhmm(r.received_at)}</b> · ref ${esc(r.id)}</div>`;
   }
-  function tab() {
-    $$(".rtabs button").forEach((b) => b.classList.toggle("on", b.dataset.t === SEL.repTab));
-    const B = $("#repBody");
-    if (SEL.repTab === "turnout") {
-      const T = tallyGet("att", st.id), l0 = lastGood();
-      if (l0 && l0.attendance > T.n && !T.touched) { T.n = l0.attendance; tallySet("att", st.id, T); }
-      B.innerHTML = `<div class="card"><div class="tally"><div class="small muted">Everyone who has voted at this station (our agent's count)</div><div class="tn num" id="aN">${fmt(T.n)}</div><div class="small muted" id="aPct"></div>
-          <button class="btn big y" id="plus">+1 voter</button><button class="btn sm ghost" style="margin-top:8px" id="minus">−1 undo last tap</button></div>
-        <div class="small" style="text-align:center;margin-top:8px">Last accepted: <span class="num" id="lastTot">${lastTotHtml()}</span></div>
-        <button class="btn" style="margin-top:12px;width:100%" id="send">Send now</button><div id="sendMsg" style="margin-top:10px"></div>
-        <details style="margin-top:10px"><summary class="small">Type the total instead</summary><div class="row" style="margin-top:6px"><input class="inp num" id="cnt" type="number" inputmode="numeric" min="0" style="flex:1"><button class="btn sm ghost" id="setN">Use this total</button></div>
-          <label class="f">Note (optional — no names)</label><input class="inp" id="note" maxlength="500" placeholder="e.g. queue of about 30 people"></details>
-        <p class="small" style="margin:10px 0 0"><b>Optional where there is a neutral counter.</b> The counter's count is the turnout everyone sees; yours is a backup in case the counter cannot report. If you are busy, put your effort into <b>🔒 Our supporters</b>.</p>
-        <p class="small muted" style="margin-bottom:0">Tap <b>+1</b> for every person who votes. The total sends by itself 20 seconds after your last tap, and taps are saved on this phone if there is no signal. It goes to your watch room${P.share_counts ? ", and to the National Watch (where there is no neutral counter, the highest party count is used)" : ""}. Not counted twice if sent twice.</p></div>`;
-      let autoT = null;
-      const show = () => { $("#aN").textContent = fmt(T.n); $("#aPct").textContent = st.electors_listed ? `${pct(T.n, st.electors_listed)} of the ${fmt(st.electors_listed)} registered` : ""; };
-      const sendNow = async (manual) => {
-        clearTimeout(autoT); const l = lastGood(); if (!manual && l && l.attendance === T.n) return;
-        if (l && T.n < l.attendance && !confirm(`This is lower than your last total (${l.attendance}). Send anyway? Use "My reports → Correct" to fix a mistake instead.`)) return;
-        const r = await send("attendance", { station: st.id, key: tallySendKey("att", st.id, T), attendance: T.n, note: ($("#note")?.value || "").trim() });
-        if (manual || r.flags?.length || r.queued) confirmBox(r, () => tab()); if (!r.queued) loadMine();
-      };
-      const bump = (d) => { if (d > 0 && atRegister(st, T.n)) return; T.n = Math.max(0, T.n + d); T.touched = true; tallySet("att", st.id, T); show(); clearTimeout(autoT); autoT = setTimeout(() => guard(() => sendNow(false)), 20000); };
-      $("#plus").onclick = () => bump(1); $("#minus").onclick = () => bump(-1);
-      $("#setN").onclick = () => { const v = parseInt($("#cnt").value, 10); if (!(v >= 0)) return toast("Enter the running total as a whole number.", true); T.n = v; T.touched = true; tallySet("att", st.id, T); show(); };
-      $("#send").onclick = () => guard(() => sendNow(true));
-      show();
-    } else if (SEL.repTab === "support") {
-      const e = lastEst(), T = tallyGet("sup", st.id);
-      if (e && e.estimated_supporters > T.n) { T.n = e.estimated_supporters; tallySet("sup", st.id, T); }
-      let voted = null;
-      B.innerHTML = `<div class="card" style="border-top:4px solid var(--party)"><div class="row"><span class="private">🔒 Private to ${esc(P.short_name)}</span></div>
-        <p class="small" style="margin:8px 0 0">Goes only to <b>${esc(P.name)}</b>'s head office and your watch room. Never shared with other parties and never on the National Watch. It is <b>your count of supporters you recognise coming in</b>, not a vote count: people can change their mind in the booth. Numbers only, never names.</p>
-        <div class="grid" style="grid-template-columns:1fr 1fr 1fr;margin-top:10px;gap:8px">
-          <div class="receipt"><div class="small muted">Voted here so far</div><b class="num" id="sVoted">…</b></div>
-          <div class="receipt"><div class="small muted">Our expected here</div><b class="num" id="sExp">…</b></div>
-          <div class="receipt"><div class="small muted">Last sent</div><b class="num">${e ? fmt(e.estimated_supporters) + " · " + hhmm(e.received_at) : "—"}</b></div></div>
-        <div class="tally"><div class="small muted">Our supporters present so far</div><div class="tn num" id="supN">${fmt(T.n)}</div>
-          <button class="btn big" style="background:var(--party)" id="plus">+1 supporter came in</button>
-          <div class="row" style="margin-top:8px;justify-content:center"><button class="btn ghost" id="plus5">+5</button><button class="btn ghost" id="plus10">+10</button><button class="btn sm ghost" id="minus">−1 undo</button></div><div id="estPct" class="small muted" style="margin-top:6px"></div></div>
-        <details style="margin-top:6px"><summary class="small">Type the number instead</summary><div class="row" style="margin-top:6px"><input class="inp num" id="est" type="number" inputmode="numeric" min="0" style="flex:1"><button class="btn sm ghost" id="setN">Use this number</button></div></details>
-        <label class="f">How sure are you?</label><div class="seg" id="conf"><button data-c="low">Rough guess</button><button data-c="medium" class="on">Fairly sure</button><button data-c="high">Very sure</button></div>
-        <label class="f">Note (optional — no names)</label><input class="inp" id="enote" maxlength="500">
-        <button class="btn big" style="margin-top:14px;background:var(--party)" id="send">Send to head office</button><div id="sendMsg" style="margin-top:10px"></div>
-        <p class="small muted" style="margin-bottom:0">Your taps are saved on this phone, so nothing is lost if the screen closes. Use <b>+5</b> or <b>+10</b> when a group of yours comes in together. Send every 15–30 minutes, or whenever you have a few more.</p></div>`;
-      const show = () => { $("#supN").textContent = fmt(T.n); $("#estPct").textContent = voted ? `≈ ${pct(T.n, voted)} of the people who have voted here` : ""; };
-      API.nationalStations(st.constituency_id).then((ns) => { const x = ns.find((n) => n.station_id === st.id); voted = x?.voted ?? lastGood()?.attendance ?? null; const el = $("#sVoted"); if (el) el.textContent = fmt(voted); show(); }).catch(() => { const el = $("#sVoted"); if (el) el.textContent = "—"; });
-      API.myTarget(st.id).then((x) => { const el = $("#sExp"); if (el) el.textContent = fmt(x); }).catch(() => { const el = $("#sExp"); if (el) el.textContent = "—"; });
-      const add = (d) => { if (st.electors_listed && T.n + d > st.electors_listed) { atRegister(st, st.electors_listed); return; } T.n += d; tallySet("sup", st.id, T); show(); };
-      $("#plus").onclick = () => add(1); $("#plus5").onclick = () => add(5); $("#plus10").onclick = () => add(10);
-      $("#minus").onclick = () => { if (T.n > 0) T.n--; tallySet("sup", st.id, T); show(); };
-      $("#setN").onclick = () => { const v = parseInt($("#est").value, 10); if (!(v >= 0)) return toast("Enter a whole number.", true); T.n = v; tallySet("sup", st.id, T); show(); };
-      let conf = "medium";
-      $$("#conf button").forEach((b) => (b.onclick = () => { conf = b.dataset.c; $$("#conf button").forEach((x) => x.classList.toggle("on", x === b)); }));
-      $("#send").onclick = () => guard(async () => {
-        const v = T.n;
-        if (voted !== null && v > voted && !confirm(`${v} is more than the ${voted} people recorded voting here so far. Send anyway?`)) return;
-        const r = await send("estimate", { station: st.id, key: tallySendKey("sup", st.id, T), estimate: v, confidence: conf, note: $("#enote").value.trim() });
-        confirmBox(r, () => tab()); if (!r.queued) loadMine();
-      });
-    } else if (SEL.repTab === "results") {
-      B.innerHTML = `<div class="card" id="resForm"><p class="muted small">Loading…</p></div>`;
-      API.myCounts(st.id).then(async (m) => { const prev = m.results.find((r) => !r.superseded);
-        const ns = await API.nationalStations(st.constituency_id).catch(() => []), voted = ns.find((n) => n.station_id === st.id)?.voted;
-        await resultsForm($("#resForm"), st, { previous: prev, voted });
-        $("#resForm").insertAdjacentHTML("beforeend", `<p class="small muted" style="margin-bottom:0">Used on the National Watch only where there is no neutral counter or official figure${P.share_counts ? "" : " — and only if your party shares its counts (it does not at the moment)"}. If another party's agent has entered different totals, yours is flagged so the difference is visible.</p>`);
-      }).catch((e) => toast(e.message, true));
-    } else if (SEL.repTab === "incident") {
-      const key = newKey();
-      B.innerHTML = `<div class="card"><label class="f">What happened?</label><select class="inp" id="cat">${INCIDENT_CATS.map((c) => `<option>${c}</option>`).join("")}</select>
-        <label class="f">How urgent?</label><div class="seg" id="sev"><button data-s="low">Low</button><button data-s="medium" class="on">Medium</button><button data-s="high">High</button></div>
-        <label class="f">Details (no personal names)</label><textarea class="inp" id="desc" rows="4" maxlength="1000"></textarea>
-        <button class="btn big dark" style="margin-top:14px" id="send">Send to watch room</button><div id="sendMsg" style="margin-top:10px"></div></div>`;
-      let sev = "medium"; $$("#sev button").forEach((b) => (b.onclick = () => { sev = b.dataset.s; $$("#sev button").forEach((x) => x.classList.toggle("on", x === b)); }));
-      $("#send").onclick = () => guard(async () => { const r = await send("incident", { station: st.id, key, category: $("#cat").value, severity: sev, description: $("#desc").value.trim() }); confirmBox(r, () => tab()); if (!r.queued) loadMine(); });
-    } else {
-      const ob = outbox.get();
-      B.innerHTML = (ob.length ? ob.map((o) => `<div class="receipt" style="border-color:#EFD978"><div class="h"><span>${o.kind === "attendance" ? fmt(o.payload.attendance) : o.kind === "estimate" ? "🔒 " + fmt(o.payload.estimate) : o.kind}</span><span class="pill p-stale">WAITING FOR SIGNAL</span></div><div class="small muted">${o.kind} · saved ${hhmm(o.queued_at)}</div></div>`).join("") : "") +
-        `<h3 style="margin:14px 0 6px;font-size:13px">Turnout reports</h3>` + (mine.subs.map((s) => `<div class="receipt"><div class="h"><span class="num">${fmt(s.attendance)}</span>${statusPill(s.status)}</div>
-          <div class="small muted">ref ${s.id} · server ${hhmm(s.received_at)}${s.kind === "correction" ? ` · corrects ${s.corrects_id}: “${esc(s.reason)}”` : ""}${s.flags?.length && s.status === "flagged" ? `<br><span style="color:var(--red)">${esc(s.flags.join("; "))}</span>` : ""}</div>
-          ${s.status !== "superseded" && s.status !== "rejected" ? `<button class="btn sm ghost" style="margin-top:6px" data-corr="${s.id}">Correct this report</button>` : ""}</div>`).join("") || '<p class="muted small">None yet.</p>') +
-        `<h3 style="margin:14px 0 6px;font-size:13px">🔒 Private supporter estimates</h3>` + (mine.estimates.map((e) => `<div class="receipt"><div class="h"><span class="num">${fmt(e.estimated_supporters)}</span><span class="pill p-q">${esc(e.confidence)}</span></div><div class="small muted">server ${hhmm(e.received_at)}</div></div>`).join("") || '<p class="muted small">None yet.</p>') +
-        `<h3 style="margin:14px 0 6px;font-size:13px">Incidents</h3>` + (mine.incidents.map((i) => `<div class="receipt"><div class="h"><span style="font-size:13px">${esc(i.category)}</span><span class="pill ${i.status === "open" ? "p-stale" : "p-ok"}">${i.status.toUpperCase()}</span></div><div class="small muted">${hhmm(i.created_at)} · ${esc(i.description || "")}${i.resolution_note ? " · " + esc(i.resolution_note) : ""}</div></div>`).join("") || '<p class="muted small">None.</p>');
-      $$("[data-corr]", B).forEach((b) => (b.onclick = () => correction(mine.subs.find((s) => String(s.id) === b.dataset.corr))));
-    }
-  }
-  function correction(s) {
-    const key = newKey(); SEL.repTab = "correct"; $$(".rtabs button").forEach((b) => b.classList.remove("on"));
-    $("#repBody").innerHTML = `<div class="card"><h3>Correct report ${s.id}</h3><p class="small">The original (${fmt(s.attendance)} at ${hhmm(s.received_at)}) is kept permanently. Your correction is added and linked to it.</p>
-      <label class="f">Correct running total</label><input class="inp bigin num" id="cv" type="number" inputmode="numeric" value="${s.attendance}">
-      <label class="f">Reason (required)</label><input class="inp" id="cr" placeholder="e.g. typing error — 214 not 241">
-      <div class="row" style="margin-top:14px"><button class="btn ghost" id="cancel">Cancel</button><button class="btn y" style="flex:1" id="send">Send correction</button></div><div id="sendMsg" style="margin-top:10px"></div></div>`;
-    $("#cancel").onclick = () => { SEL.repTab = "history"; tab(); };
+  function paint() {
+    const e = lastEst(), T = tallyGet("sup", st.id);
+    if (e && e.estimated_supporters > T.n) { T.n = e.estimated_supporters; tallySet("sup", st.id, T); }
+    $("#repBody").innerHTML = `<div class="card" style="border-top:4px solid var(--party)"><div class="row"><b>🔒 Our supporters</b><span class="private" style="margin-left:auto">Private to ${esc(P.short_name)}</span></div>
+      <p class="small" style="margin:8px 0 0">Goes only to <b>${esc(P.name)}</b>'s office. Never shared with other parties and never shown in public. It is <b>your count of supporters you recognise coming to vote</b>, not a vote count. Numbers only, never names.</p>
+      <div class="grid" style="grid-template-columns:1fr 1fr;margin-top:10px;gap:8px">
+        <div class="receipt"><div class="small muted">Our expected here</div><b class="num" id="sExp">…</b></div>
+        <div class="receipt"><div class="small muted">Last sent</div><b class="num" id="lastSent">${lastSentHtml()}</b></div></div>
+      <div class="tally"><div class="small muted">Our supporters who have come so far</div><div class="tn num" id="supN">${fmt(T.n)}</div><div id="estPct" class="small muted"></div>
+        <button class="btn big" style="background:var(--party)" id="plus">+1 supporter came in</button>
+        <div class="row" style="margin-top:8px;justify-content:center"><button class="btn ghost" id="plus5">+5</button><button class="btn ghost" id="plus10">+10</button><button class="btn sm ghost" id="minus">−1 undo</button></div></div>
+      <details style="margin-top:6px"><summary class="small">Type the number instead</summary><div class="row" style="margin-top:6px"><input class="inp num" id="est" type="number" inputmode="numeric" min="0" style="flex:1"><button class="btn sm ghost" id="setN">Use this number</button></div></details>
+      <label class="f">How sure are you?</label><div class="seg" id="conf"><button data-c="low">Rough guess</button><button data-c="medium" class="on">Fairly sure</button><button data-c="high">Very sure</button></div>
+      <label class="f">Note (optional — no names)</label><input class="inp" id="enote" maxlength="500">
+      <button class="btn big" style="margin-top:14px;background:var(--party)" id="send">Send to our office</button><div id="sendMsg" style="margin-top:10px"></div>
+      <p class="small muted" style="margin-bottom:0">Your taps are saved on this phone, so nothing is lost if the screen closes. Use <b>+5</b> or <b>+10</b> when a group of yours comes in together. Send every 15–30 minutes, or whenever you have a few more.</p></div>`;
+    const show = () => { $("#supN").textContent = fmt(T.n); $("#estPct").textContent = st.electors_listed ? `${pct(T.n, st.electors_listed)} of the ${fmt(st.electors_listed)} registered voters here` : ""; };
+    API.myTarget(st.id).then((x) => { const el = $("#sExp"); if (el) el.textContent = fmt(x); }).catch(() => { const el = $("#sExp"); if (el) el.textContent = "—"; });
+    const add = (d) => { if (st.electors_listed && T.n + d > st.electors_listed) { atRegister(st, st.electors_listed); return; } T.n += d; tallySet("sup", st.id, T); show(); };
+    $("#plus").onclick = () => add(1); $("#plus5").onclick = () => add(5); $("#plus10").onclick = () => add(10);
+    $("#minus").onclick = () => { if (T.n > 0) T.n--; tallySet("sup", st.id, T); show(); };
+    $("#setN").onclick = () => { const v = parseInt($("#est").value, 10); if (!(v >= 0)) return toast("Enter a whole number.", true); if (st.electors_listed && v > st.electors_listed) return atRegister(st, st.electors_listed); T.n = v; tallySet("sup", st.id, T); show(); };
+    let conf = "medium";
+    $$("#conf button").forEach((b) => (b.onclick = () => { conf = b.dataset.c; $$("#conf button").forEach((x) => x.classList.toggle("on", x === b)); }));
     $("#send").onclick = () => guard(async () => {
-      const v = parseInt($("#cv").value, 10), reason = $("#cr").value.trim(); if (!(v >= 0) || reason.length < 3) throw new Error("Enter the correct total and a reason.");
-      const r = await send("correction", { original: s.id, key, attendance: v, reason });
-      if (r.queued || r.duplicate) return confirmBox(r, () => { SEL.repTab = "history"; tab(); });
-      const t = tallyGet("att", st.id); t.n = v; tallySet("att", st.id, t);
-      toast("✓ Correction received. The original is kept on record."); SEL.repTab = "history"; await loadMine(); tab();
+      const r = await send("estimate", { station: st.id, key: tallySendKey("sup", st.id, T), estimate: T.n, confidence: conf, note: $("#enote").value.trim() });
+      confirmBox(r); if (!r.queued) loadMine();
     });
+    show();
   }
-  paintNet(); tab(); REFRESH = loadMine; await guard(loadMine); flushOutbox();
+  paintNet(); paint(); REFRESH = loadMine; await guard(loadMine); flushOutbox();
 }
 
 // ------------------------------------------------------------------ NEUTRAL COUNTER (no party): turnout as voters come in, station count after close
@@ -741,16 +665,16 @@ async function viewCounter() {
   const sts = ME.stations; if (!sts.length) { $("#main").innerHTML = '<div class="card">You are not assigned to a polling station yet. Ask the system administrator.</div>'; return; }
   if (!sts.find((s) => s.id === SEL.repStation)) SEL.repStation = sts[0].id;
   const st = sts.find((s) => s.id === SEL.repStation);
-  if (!["count", "results", "history"].includes(SEL.cntTab)) SEL.cntTab = "count";
+  if (!["count", "results", "incident", "history"].includes(SEL.cntTab)) SEL.cntTab = "count";
   $("#main").innerHTML = `<div class="rep">
-    <div class="receipt"><div class="h"><span>${esc(st.official_code)}</span><span class="pill p-ok">NEUTRAL COUNTER</span></div><div>${esc(st.name)}</div><div class="muted small">${esc(st.district || "")} · ${esc(cName(st.constituency_id))}${st.electors_listed ? ` · ${fmt(st.electors_listed)} registered` : ""}</div>
-      <div class="small" style="margin-top:4px">You belong to no party. Your figure is the one every party sees on the National Watch.</div></div>
+    <div class="receipt"><div class="h"><span>${esc(st.official_code)}</span><span class="pill p-ok">PRESIDING OFFICER / POLL CLERK</span></div><div>${esc(st.name)}</div><div class="muted small">${esc(st.district || "")} · ${esc(cName(st.constituency_id))}${st.electors_listed ? ` · ${fmt(st.electors_listed)} registered` : ""}</div>
+      <div class="small" style="margin-top:4px">You report for the Electoral Commission, not for any party. Your figures are the official live count.</div></div>
     <div id="ocBox"></div><div id="outbox"></div>
-    <div class="rtabs"><button data-t="count">Voters in</button><button data-t="results">Count after close</button><button data-t="history">My entries</button></div>
+    <div class="rtabs"><button data-t="count">Live count</button><button data-t="results">Count after close</button><button data-t="incident">Incident</button><button data-t="history">My reports</button></div>
     <div id="cBody"></div></div>`;
   $$(".rtabs button").forEach((b) => (b.onclick = () => { SEL.cntTab = b.dataset.t; tab(); }));
   openClose($("#ocBox"), st);
-  let mine = { counts: [], results: [] }, autoT = null;
+  let mine = { counts: [], results: [], incidents: [] }, autoT = null;
   const lastCount = () => mine.counts.find((c) => !c.superseded);
   const lastRes = () => mine.results.find((r) => !r.superseded);
   async function loadMine() { mine = await API.myCounts(st.id); if (SEL.cntTab === "history") tab(); else paintCount(); }
@@ -788,10 +712,21 @@ async function viewCounter() {
     } else if (SEL.cntTab === "results") {
       B.innerHTML = `<div class="card" id="resForm"><p class="muted small">Loading…</p></div>`;
       resultsForm($("#resForm"), st, { previous: lastRes(), voted: lastCount()?.voted, onSent: () => loadMine().then(() => (SEL.cntTab === "results" ? null : null)) });
+    } else if (SEL.cntTab === "incident") {
+      const key = newKey();
+      B.innerHTML = `<div class="card"><label class="f">What happened?</label><select class="inp" id="cat">${INCIDENT_CATS.map((c) => `<option>${c}</option>`).join("")}</select>
+        <label class="f">How urgent?</label><div class="seg" id="sev"><button data-s="low">Low</button><button data-s="medium" class="on">Medium</button><button data-s="high">High</button></div>
+        <label class="f">Details (no personal names)</label><textarea class="inp" id="desc" rows="4" maxlength="1000"></textarea>
+        <button class="btn big dark" style="margin-top:14px" id="iSend">Send to the Electoral Commission</button><div id="iMsg" style="margin-top:10px"></div></div>`;
+      let sev = "medium"; $$("#sev button").forEach((b) => (b.onclick = () => { sev = b.dataset.s; $$("#sev button").forEach((x) => x.classList.toggle("on", x === b)); }));
+      $("#iSend").onclick = () => guard(async () => { const r = await send("incident", { station: st.id, key, category: $("#cat").value, severity: sev, description: $("#desc").value.trim() });
+        $("#iMsg").innerHTML = r.queued ? '<div class="outbox"><b>⏳ No signal — saved on this phone.</b> It will send automatically.</div>' : r.duplicate ? '<div class="receipt">Already received earlier; not sent twice.</div>' : `<div class="receipt" style="border-color:#9CD3B3"><b>✓ Received at ${hhmm(r.received_at)}</b> · ref ${esc(r.id)}</div>`;
+        if (!r.queued) loadMine(); });
     } else {
       B.innerHTML = `<h3 style="margin:14px 0 6px;font-size:13px">Station count after close</h3>` + (mine.results.map((r) => `<div class="receipt"><div class="h"><span class="num">${fmt(r.total_ballots)} ballots</span>${r.superseded ? '<span class="pill p-none">CORRECTED</span>' : (r.flags || []).length ? '<span class="pill p-flag">⚠ CHECK</span>' : '<span class="pill p-ok">LATEST</span>'}</div>
           <div class="small muted">ref ${r.id} · ${hhmm(r.received_at)} · ${fmt(r.rejected)} rejected${r.reason ? ` · “${esc(r.reason)}”` : ""}${(r.flags || []).length ? `<br><span style="color:var(--red)">${esc(r.flags.join("; "))}</span>` : ""}</div></div>`).join("") || '<p class="muted small">None yet.</p>') +
-        `<h3 style="margin:14px 0 6px;font-size:13px">Voters in (running totals sent)</h3>` + (mine.counts.map((c) => `<div class="receipt"><div class="h"><span class="num">${fmt(c.voted)}</span>${c.superseded ? '<span class="pill p-none">CORRECTED</span>' : (c.flags || []).length ? '<span class="pill p-flag">⚠ CHECK</span>' : ""}</div>
+        `<h3 style="margin:14px 0 6px;font-size:13px">Incidents</h3>` + ((mine.incidents || []).map((i) => `<div class="receipt"><div class="h"><span style="font-size:13px">${esc(i.category)}</span><span class="pill ${i.status === "open" ? "p-stale" : "p-ok"}">${String(i.status).toUpperCase()}</span></div><div class="small muted">${hhmm(i.created_at)} · ${esc(i.severity)} · ${esc(i.description || "")}</div></div>`).join("") || '<p class="muted small">None.</p>') +
+        `<h3 style="margin:14px 0 6px;font-size:13px">Live count (running totals sent)</h3>` + (mine.counts.map((c) => `<div class="receipt"><div class="h"><span class="num">${fmt(c.voted)}</span>${c.superseded ? '<span class="pill p-none">CORRECTED</span>' : (c.flags || []).length ? '<span class="pill p-flag">⚠ CHECK</span>' : ""}</div>
           <div class="small muted">ref ${c.id} · server ${hhmm(c.received_at)}${c.kind === "correction" ? ` · corrects ${c.corrects_id}: “${esc(c.reason)}”` : ""}${(c.flags || []).length ? `<br><span style="color:var(--red)">${esc(c.flags.join("; "))}</span>` : ""}</div>
           ${!c.superseded ? `<button class="btn sm ghost" style="margin-top:6px" data-corr="${c.id}">Correct this figure</button>` : ""}</div>`).join("") || '<p class="muted small">None yet.</p>');
       $$("[data-corr]", B).forEach((b) => (b.onclick = () => {
@@ -956,12 +891,11 @@ async function viewTeam() {
         <label class="f">Role</label><select class="inp" id="iRole"><option value="rep">Station representative (one polling station)</option><option value="watch">Constituency head / watch room (one constituency)</option><option value="hq">Party leader (everything for ${esc(P.short_name)} + the National Watch)</option><option value="party_admin">Party administrator (invites the team; no National Watch)</option></select>
         <div id="iWhere"><label class="f">Constituency</label><select class="inp" id="iC">${CONSTS.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join("")}</select>
           <div id="iStWrap"><label class="f">Polling station</label><select class="inp" id="iS"></select></div></div>
-        <div id="iJobWrap"><label class="f">Their job at the station</label><select class="inp" id="iJob"><option value="inside">Inside the station: live count of everyone voting (+1 each voter)</option><option value="outside">Outside the station: our supporters they recognise (+1 each supporter)</option><option value="both">Both jobs (one person)</option></select></div>
+        <div id="iJobWrap"><p class="small muted" style="margin:8px 0 0">One agent per station sends <b>our supporters</b> only. Turnout and the count are entered by the presiding officer or poll clerk.</p><input type="hidden" id="iJob" value="outside"></div>
         <label class="f">Person's name (for your records)</label><input class="inp" id="iLabel" maxlength="80">
         <button class="btn" style="margin-top:12px" id="iGo">Create invite</button><div id="iOut" style="margin-top:12px"></div></div>
       <div class="card"><h3>Sharing with the National Watch</h3>
-        <label class="row" style="justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line)"><span>Our reps' <b>turnout totals</b> → National Watch <span class="small muted">(shown beside the neutral counter's figure; used only where no counter reports)</span></span><input type="checkbox" id="shC" ${P.share_counts ? "checked" : ""}></label>
-        <label class="row" style="justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line)"><span>Count of our <b>open incidents</b> → National Watch</span><input type="checkbox" id="shI" ${P.share_incidents ? "checked" : ""}></label>
+        <p class="small" style="margin:6px 0">Public figures come only from the presiding officers and poll clerks. Nothing from your party is shared.</p>
         ${["Supporters present", "Expected supporters", "Stronghold map", "Internal notes", "Team list"].map((x) => `<div class="row" style="justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line)"><span>${x}</span><span class="pill p-none">NEVER SHARED</span></div>`).join("")}
         <p class="small muted" style="margin-bottom:0">Changes take effect immediately and are recorded in the audit log.</p></div>
     </div>
@@ -985,7 +919,7 @@ async function viewTeam() {
     $("#iLabel").value = ""; loadLists();
   });
   const saveShare = () => guard(async () => { await API.setSharing($("#shC").checked, $("#shI").checked); ME.party.share_counts = $("#shC").checked; ME.party.share_incidents = $("#shI").checked; }, "Sharing updated.");
-  $("#shC").onchange = saveShare; $("#shI").onchange = saveShare;
+  $("#shC") && ($("#shC").onchange = saveShare); $("#shI") && ($("#shI").onchange = saveShare);
   const allSt = await API.stations(); const stName = (id) => (allSt.find((s) => s.id === id) || {}).official_code || "";
   const asg = (a) => a.map((x) => (x.station_id ? stName(x.station_id) : cName(x.constituency_id))).join(", ") || "—";
   async function loadLists() {
@@ -1068,7 +1002,7 @@ async function viewAdmin() {
 }
 // ------------------------------------------------------------------ SYSTEM ADMIN: neutral counters, candidates, official figures
 async function viewCount() {
-  $("#main").innerHTML = `<div class="row" style="margin-bottom:12px"><b style="font-size:16px">Counters &amp; results</b><span class="muted small">Neutral station counters, candidates, and official figures from the Electoral Office. You cannot see any party's private data.</span></div>
+  $("#main").innerHTML = `<div class="row" style="margin-bottom:12px"><b style="font-size:16px">Counters &amp; results</b><span class="muted small">Presiding officers and poll clerks, candidates, and official figures from the Electoral Office. You cannot see any party's private data.</span></div>
   <div class="grid two">
     <div class="grid" style="align-content:start">
       <div class="card"><h3>Invite a neutral station counter</h3>
@@ -1110,7 +1044,7 @@ async function viewCount() {
     const sid = $("#kS").value; if (!sid) throw new Error("There are no polling stations yet. Load practice stations on the System admin tab first."); const st = kStations.find((x) => x.id === sid), label = $("#kLabel").value.trim();
     const code = await API.createInvite({ role: "counter", station: sid, label: label || "Counter " + st.official_code });
     const link = `${location.origin}${location.pathname}#invite=${code}`;
-    inviteSent($("#kOut"), { code, msg: inviteMsg(label, `the neutral station counter at ${st.official_code} (${st.name}). You belong to no party: you tap +1 each time a voter is ticked off`, link), who: label || "the counter" });
+    inviteSent($("#kOut"), { code, msg: inviteMsg(label, `the presiding officer / poll clerk at ${st.official_code} (${st.name}). You report for the Electoral Commission, not for any party: you tap +1 each time a voter is ticked off`, link), who: label || "the counter" });
     $("#kLabel").value = ""; loadCounters();
   });
   async function loadCounters() {
