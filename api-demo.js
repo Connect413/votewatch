@@ -14,8 +14,9 @@
   const nowIso = () => T(simMin);
 
   const parties = [
-    { id: "pA", name: "Party Alpha (demo)", short_name: "ALP", color: "#6A3D9A", share_counts: true, share_incidents: true },
-    { id: "pB", name: "Party Beta (demo)", short_name: "BET", color: "#1E5FD6", share_counts: true, share_incidents: false },
+    { id: "pA", name: "Sample Party One (demo)", short_name: "SP1", color: "#8E44EC", share_counts: true, share_incidents: true },
+    { id: "pB", name: "Sample Party Two (demo)", short_name: "SP2", color: "#8B5A2B", share_counts: true, share_incidents: false },
+    { id: "pC", name: "Sample Party Three (demo)", short_name: "SP3", color: "#D9C29B", share_counts: true, share_incidents: false },
   ];
   const constituencies = MAP.consts.map((c, i) => ({ id: i + 1, code: c.code, name: c.name }));
   const stations = [];
@@ -27,9 +28,11 @@
   });
   const stById = Object.fromEntries(stations.map((s) => [s.id, s]));
   const cOf = (sid) => stById[sid].constituency_id;
-  const lean = {}; constituencies.forEach((c) => (lean[c.id] = 0.25 + rnd() * 0.5)); // synthetic Alpha share of the two-party vote
-  const indep = {}; constituencies.forEach((c) => (indep[c.id] = ["SAL", "SOU", "CLH"].includes(c.code) ? 0.08 + rnd() * 0.12 : 0)); // synthetic independent share
-  const shareOf = (p, cid) => (p === "pA" ? lean[cid] : 1 - lean[cid]) * (1 - indep[cid]);
+  const lean = {}; constituencies.forEach((c) => (lean[c.id] = 0.25 + rnd() * 0.5)); // synthetic Party One share of the two-party vote
+  // made-up contests, deliberately NOT the real 2026 pattern: Parties One and Two everywhere, Party Three in four seats, independents in four
+  const indep = {}; constituencies.forEach((c) => (indep[c.id] = ["CLH", "WES", "STJ", "VCA"].includes(c.code) ? 0.08 + rnd() * 0.12 : 0)); // synthetic independent share
+  const third = {}; constituencies.forEach((c) => (third[c.id] = ["PSM", "MAR", "LPL", "RVA"].includes(c.code) ? 0.10 + rnd() * 0.15 : 0)); // synthetic Party Three share
+  const shareOf = (p, cid) => p === "pC" ? third[cid] : (p === "pA" ? lean[cid] : 1 - lean[cid]) * (1 - indep[cid] - third[cid]);
   const sim = {}; stations.forEach((s) => (sim[s.id] = { rate: 0.5 + rnd() * 0.28, next: { pA: OPEN + 10 + rnd() * 50, pB: OPEN + 10 + rnd() * 50, cnt: OPEN + 5 + rnd() * 15 },
     every: 30 + rnd() * 35, cntEvery: 8 + rnd() * 8, last: 0, coveredBy: rnd() < 0.85 ? ["pA", "pB"] : [rnd() < 0.5 ? "pA" : "pB"],
     counter: rnd() < 0.6, miss: { pA: 0.955 + rnd() * 0.04, pB: 0.955 + rnd() * 0.04 }, recog: { pA: 0.78 + rnd() * 0.3, pB: 0.78 + rnd() * 0.3 },
@@ -37,12 +40,12 @@
   const trueVoted = (s, t) => { const x = Math.max(0, Math.min(1, (Math.min(t, CLOSE) - OPEN) / (CLOSE - OPEN))); return Math.round(s.electors_listed * sim[s.id].rate * (1 - Math.pow(1 - x, 1.7))); };
 
   const people = [
-    { id: "u-rep", full_name: "Polling agent · one station (Alpha)", role: "rep", party_id: "pA", station: "RNO-1", email: "rep@demo" },
+    { id: "u-rep", full_name: "Polling agent · one station (Party One)", role: "rep", party_id: "pA", station: "RNO-1", email: "rep@demo" },
     { id: "u-cnt", full_name: "Neutral counter · one station", role: "counter", party_id: null, station: "RNO-2", email: "counter@demo" },
-    { id: "u-watch", full_name: "Constituency room · Roseau North (Alpha)", role: "watch", party_id: "pA", constituency: 15, email: "watch@demo" },
-    { id: "u-hq", full_name: "Party leader · all of Dominica (Alpha)", role: "hq", party_id: "pA", email: "hq@demo" },
-    { id: "u-adminA", full_name: "Party office · team & invites (Alpha)", role: "party_admin", party_id: "pA", email: "admin@demo" },
-    { id: "u-adminB", full_name: "Party office (Beta) · cannot see Alpha", role: "party_admin", party_id: "pB", email: "adminb@demo" },
+    { id: "u-watch", full_name: "Constituency room · Roseau North (Party One)", role: "watch", party_id: "pA", constituency: 15, email: "watch@demo" },
+    { id: "u-hq", full_name: "Party leader · all of Dominica (Party One)", role: "hq", party_id: "pA", email: "hq@demo" },
+    { id: "u-adminA", full_name: "Party office · team & invites (Party One)", role: "party_admin", party_id: "pA", email: "admin@demo" },
+    { id: "u-adminB", full_name: "Party office (Party Two) · cannot see Party One", role: "party_admin", party_id: "pB", email: "adminb@demo" },
     { id: "u-sys", full_name: "Demo System Admin", role: "sys_admin", party_id: null, email: "sys@demo" },
     { id: "u-media", full_name: "Demo News Desk (DBS Radio)", role: "media", party_id: null, email: "media@demo" },
   ];
@@ -52,18 +55,19 @@
     z.closeAt = CLOSE + Math.random() * 20 + (Math.random() < 0.08 ? 25 : 0); z.officialAt = z.resultAt + 20 + Math.random() * 45; });
   sim["RNO-2"].counter = true; // simulated until the demo counter persona starts tapping; then it is worked by hand
   sim["RNO-2"].coveredBy = ["pA", "pB"];
-  sim["RNO-1"].coveredBy = ["pA", "pB"]; // the demo polling agent's own station always has an Alpha agent reporting
+  sim["RNO-1"].coveredBy = ["pA", "pB"]; // the demo polling agent's own station always has a Party One agent reporting
   // the demo restarts on every load, so forget the demo people's tap counters (never touches real accounts)
   try { Object.keys(localStorage).filter((k) => /^vw_tally_[a-z]+_u-/.test(k)).forEach((k) => localStorage.removeItem(k)); } catch (e) {}
   let meId = localStorage.getItem("vw_demo_persona2") || "u-hq"; if (!people.some((x) => x.id === meId && !["sys_admin", "media"].includes(x.role))) meId = "u-hq";
   const DB = { events: [], subs: [], recon: [], est: [], inc: [], notes: [], ratings: [], invites: [], audit: [], imports: [], keys: new Set(), counts: [], results: [], targets: new Map(), cands: [] };
   // synthetic expected supporters per station (some optimistic, some cautious, so weak areas appear)
   ["pA", "pB"].forEach((p) => stations.forEach((s) => { if (rnd() < 0.92) DB.targets.set(p + "|" + s.id, Math.round(s.electors_listed * 0.66 * shareOf(p, s.constituency_id) * (0.85 + rnd() * 0.45))); }));
-  // synthetic candidates: one per party in every constituency, plus an independent in three
+  // synthetic candidates: one per party in every constituency, plus Party Three in four and an independent in four
   constituencies.forEach((c) => {
-    DB.cands.push({ id: "c" + c.id + "A", constituency_id: c.id, name: "Alpha candidate · " + c.code, party_id: "pA", label: null, color: "#6A3D9A", ballot_order: 1, active: true });
-    DB.cands.push({ id: "c" + c.id + "B", constituency_id: c.id, name: "Beta candidate · " + c.code, party_id: "pB", label: null, color: "#1E5FD6", ballot_order: 2, active: true });
-    if (indep[c.id]) DB.cands.push({ id: "c" + c.id + "I", constituency_id: c.id, name: "Independent · " + c.code, party_id: null, label: "Independent", color: "#8C8C8C", ballot_order: 3, active: true });
+    DB.cands.push({ id: "c" + c.id + "A", constituency_id: c.id, name: "Candidate One · " + c.code, party_id: "pA", label: null, color: "#8E44EC", ballot_order: 1, active: true });
+    DB.cands.push({ id: "c" + c.id + "B", constituency_id: c.id, name: "Candidate Two · " + c.code, party_id: "pB", label: null, color: "#8B5A2B", ballot_order: 2, active: true });
+    if (third[c.id]) DB.cands.push({ id: "c" + c.id + "C", constituency_id: c.id, name: "Candidate Three · " + c.code, party_id: "pC", label: null, color: "#D9C29B", ballot_order: 3, active: true });
+    if (indep[c.id]) DB.cands.push({ id: "c" + c.id + "I", constituency_id: c.id, name: "Independent · " + c.code, party_id: null, label: "Independent", color: "#A6ACB5", ballot_order: 4, active: true });
   });
   const candAff = (c) => (c.party_id ? parties.find((p) => p.id === c.party_id)?.short_name : c.label || "Independent");
   ["pA", "pB"].forEach((p) => constituencies.forEach((c) => {
@@ -71,8 +75,8 @@
     const r = l > 0.62 ? "stronghold" : l > 0.52 ? "leaning" : l > 0.45 ? "competitive" : l > 0.36 ? "opponent_leaning" : "opponent_stronghold";
     DB.ratings.push({ party_id: p, constituency_id: c.id, rating: r, note: null });
   }));
-  DB.notes.push({ id: 1, party_id: "pA", body: "All Roseau reps confirmed and briefed.", created_at: T(OPEN - 40), profiles: { full_name: "Party leader (Alpha)" } });
-  DB.notes.push({ id: 2, party_id: "pB", body: "Beta-only note: transport for the south-east is ready.", created_at: T(OPEN - 30), profiles: { full_name: "Party office (Beta)" } });
+  DB.notes.push({ id: 1, party_id: "pA", body: "All Roseau reps confirmed and briefed.", created_at: T(OPEN - 40), profiles: { full_name: "Party leader (Party One)" } });
+  DB.notes.push({ id: 2, party_id: "pB", body: "Party Two-only note: transport for the south-east is ready.", created_at: T(OPEN - 30), profiles: { full_name: "Party office (Party Two)" } });
   let nextId = 1;
   const me = () => people.find((p) => p.id === meId);
   const party = () => parties.find((p) => p.id === me().party_id);
@@ -206,8 +210,8 @@
         z.resultSent = true; const save = simMin; simMin = Math.max(z.resultAt, CLOSE + 1);
         const total = trueVoted(s, CLOSE), rejected = Math.round(total * (0.006 + Math.random() * 0.014)), valid = total - rejected, cid = s.constituency_id;
         const cs = DB.cands.filter((c) => c.constituency_id === cid && c.active), votes = {}; let left = valid;
-        const wA = Math.max(0.05, Math.min(0.95, lean[cid] + (Math.random() * 0.16 - 0.08))) * (1 - indep[cid]);
-        cs.forEach((c, i) => { const w = c.party_id === "pA" ? wA : c.party_id === "pB" ? (1 - indep[cid]) - wA : indep[cid];
+        const two = 1 - indep[cid] - third[cid], wA = Math.max(0.05, Math.min(0.95, lean[cid] + (Math.random() * 0.16 - 0.08))) * two;
+        cs.forEach((c, i) => { const w = c.party_id === "pA" ? wA : c.party_id === "pB" ? two - wA : c.party_id === "pC" ? third[cid] : indep[cid];
           const v = i === cs.length - 1 ? left : Math.min(left, Math.round(valid * w)); votes[c.id] = v; left -= v; });
         if (z.counter) addResult(s.id, "sim-counter", votes, rejected, "counter");
         else { const p = z.coveredBy.find((q) => z.manualFor !== q); if (p) addResult(s.id, "sim", votes, rejected, "party", { party_id: p }); }
@@ -249,6 +253,7 @@
     },
     async init() {},
     onChange(cb) { listeners.push(cb); },
+    setLive() {},
     async session() { return true; },
     async signIn() {}, async signUp() { return { needsConfirm: false }; }, async signOut() {}, async resetPassword() {}, async updatePassword() {},
     async me() {

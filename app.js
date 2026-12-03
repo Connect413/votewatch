@@ -282,10 +282,10 @@ function paintShell() {
 function tickClock() { const c = $("#clock"); if (c) c.textContent = hhmm(API.now().toISOString()); }
 setInterval(tickClock, 1000);
 function go(v) { VIEW = v; REFRESH = null; $$("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.v === v)); window.scrollTo(0, 0); (VIEWS[v] || (() => {}))(); }
-let refreshTimer = null, lastRefresh = 0, refreshing = false;
+let refreshTimer = null, lastRefresh = 0, refreshing = false, REFRESH_GAP = 800;
 function scheduleRefresh() {
   if (refreshTimer) return;
-  const gap = API.mode === "demo" ? 1200 : 800, wait = Math.max(0, lastRefresh + gap - Date.now());
+  const gap = API.mode === "demo" ? 1200 : REFRESH_GAP, wait = Math.max(0, lastRefresh + gap - Date.now());
   refreshTimer = setTimeout(async () => { refreshTimer = null; if (refreshing || !REFRESH) return; refreshing = true; lastRefresh = Date.now();
     try { await REFRESH(); } catch (e) {} finally { refreshing = false; } }, wait);
 }
@@ -617,6 +617,7 @@ async function viewStation() {
         <button class="btn" style="margin-top:12px;width:100%" id="send">Send now</button><div id="sendMsg" style="margin-top:10px"></div>
         <details style="margin-top:10px"><summary class="small">Type the total instead</summary><div class="row" style="margin-top:6px"><input class="inp num" id="cnt" type="number" inputmode="numeric" min="0" style="flex:1"><button class="btn sm ghost" id="setN">Use this total</button></div>
           <label class="f">Note (optional — no names)</label><input class="inp" id="note" maxlength="500" placeholder="e.g. queue of about 30 people"></details>
+        <p class="small" style="margin:10px 0 0"><b>Optional where there is a neutral counter.</b> The counter's count is the turnout everyone sees; yours is a backup in case the counter cannot report. If you are busy, put your effort into <b>🔒 Our supporters</b>.</p>
         <p class="small muted" style="margin-bottom:0">Tap <b>+1</b> for every person who votes. The total sends by itself 20 seconds after your last tap, and taps are saved on this phone if there is no signal. It goes to your watch room${P.share_counts ? ", and to the National Watch (where there is no neutral counter, the highest party count is used)" : ""}. Not counted twice if sent twice.</p></div>`;
       let autoT = null;
       const show = () => { $("#aN").textContent = fmt(T.n); $("#aPct").textContent = st.electors_listed ? `${pct(T.n, st.electors_listed)} of the ${fmt(st.electors_listed)} registered` : ""; };
@@ -643,16 +644,17 @@ async function viewStation() {
           <div class="receipt"><div class="small muted">Last sent</div><b class="num">${e ? fmt(e.estimated_supporters) + " · " + hhmm(e.received_at) : "—"}</b></div></div>
         <div class="tally"><div class="small muted">Our supporters present so far</div><div class="tn num" id="supN">${fmt(T.n)}</div>
           <button class="btn big" style="background:var(--party)" id="plus">+1 supporter came in</button>
-          <button class="btn sm ghost" style="margin-top:8px" id="minus">−1 undo last tap</button><div id="estPct" class="small muted" style="margin-top:6px"></div></div>
+          <div class="row" style="margin-top:8px;justify-content:center"><button class="btn ghost" id="plus5">+5</button><button class="btn ghost" id="plus10">+10</button><button class="btn sm ghost" id="minus">−1 undo</button></div><div id="estPct" class="small muted" style="margin-top:6px"></div></div>
         <details style="margin-top:6px"><summary class="small">Type the number instead</summary><div class="row" style="margin-top:6px"><input class="inp num" id="est" type="number" inputmode="numeric" min="0" style="flex:1"><button class="btn sm ghost" id="setN">Use this number</button></div></details>
         <label class="f">How sure are you?</label><div class="seg" id="conf"><button data-c="low">Rough guess</button><button data-c="medium" class="on">Fairly sure</button><button data-c="high">Very sure</button></div>
         <label class="f">Note (optional — no names)</label><input class="inp" id="enote" maxlength="500">
         <button class="btn big" style="margin-top:14px;background:var(--party)" id="send">Send to head office</button><div id="sendMsg" style="margin-top:10px"></div>
-        <p class="small muted" style="margin-bottom:0">Your taps are saved on this phone, so nothing is lost if the screen closes. Send every 15–30 minutes, or whenever you can.</p></div>`;
+        <p class="small muted" style="margin-bottom:0">Your taps are saved on this phone, so nothing is lost if the screen closes. Use <b>+5</b> or <b>+10</b> when a group of yours comes in together. Send every 15–30 minutes, or whenever you have a few more.</p></div>`;
       const show = () => { $("#supN").textContent = fmt(T.n); $("#estPct").textContent = voted ? `≈ ${pct(T.n, voted)} of the people who have voted here` : ""; };
       API.nationalStations(st.constituency_id).then((ns) => { const x = ns.find((n) => n.station_id === st.id); voted = x?.voted ?? lastGood()?.attendance ?? null; const el = $("#sVoted"); if (el) el.textContent = fmt(voted); show(); }).catch(() => { const el = $("#sVoted"); if (el) el.textContent = "—"; });
       API.myTarget(st.id).then((x) => { const el = $("#sExp"); if (el) el.textContent = fmt(x); }).catch(() => { const el = $("#sExp"); if (el) el.textContent = "—"; });
-      $("#plus").onclick = () => { if (atRegister(st, T.n)) return; T.n++; tallySet("sup", st.id, T); show(); };
+      const add = (d) => { if (st.electors_listed && T.n + d > st.electors_listed) { atRegister(st, st.electors_listed); return; } T.n += d; tallySet("sup", st.id, T); show(); };
+      $("#plus").onclick = () => add(1); $("#plus5").onclick = () => add(5); $("#plus10").onclick = () => add(10);
       $("#minus").onclick = () => { if (T.n > 0) T.n--; tallySet("sup", st.id, T); show(); };
       $("#setN").onclick = () => { const v = parseInt($("#est").value, 10); if (!(v >= 0)) return toast("Enter a whole number.", true); T.n = v; tallySet("sup", st.id, T); show(); };
       let conf = "medium";
@@ -1254,6 +1256,10 @@ async function boot() {
     const dv = await API.registerDevice(DEVICE, deviceLabel()); if (stale()) return;
     const me = await API.me(); if (stale()) return; ME = me;
     if (!ME) { paintShell(); return authScreen(); }
+    { // agents & counters: no live line, check every ~45 s; offices at most every 5 s; admin & broadcast every 3 s
+      const phone = ME.role === "rep" || ME.role === "counter";
+      API.setLive && API.setLive(!phone, phone ? 45000 : 15000);
+      REFRESH_GAP = phone ? 800 : (ME.role === "media" || ME.role === "sys_admin") ? 3000 : 5000; }
     const invHere = (location.hash.match(/invite=([A-Z0-9-]+)/i) || [])[1];
     if (invHere && ME.role) { paintShell(); const tb = $("#tabs"); if (tb) tb.innerHTML = "";
       $("#main").innerHTML = `<div class="auth"><div class="card"><h2>This invite is for someone new</h2>

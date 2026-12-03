@@ -10,7 +10,7 @@
   const stationShape = (s) => ({ id: s.id, official_code: s.official_code, name: s.name, electors_listed: s.electors_listed,
     district: s.polling_districts?.name, constituency_id: s.polling_districts?.constituency_id });
   const STATION_SEL = "id, official_code, name, electors_listed, polling_districts!inner(name, constituency_id)";
-  let listeners = [];
+  let listeners = [], liveCh = null, liveCb = null, pollT = null;
 
   window.VW_API = {
     mode: "live",
@@ -24,12 +24,19 @@
       });
     },
     onChange(cb) {
-      listeners.push(cb);
-      const ch = sb.channel("vw-live");
-      ["submissions", "incidents", "support_estimates", "station_counts", "station_results", "station_events"].forEach((t) =>
-        ch.on("postgres_changes", { event: "*", schema: "public", table: t }, () => cb(t)));
-      ch.subscribe();
-      setInterval(() => cb("poll"), 15000); // national figures include other parties' shared data → poll
+      listeners.push(cb); liveCb = cb;
+      this.setLive(false, 15000); // the open "live line" starts once we know who is signed in (setLive)
+    },
+    // Watcher screens (offices, admin, National View, broadcast) keep an open live line so changes show at once.
+    // Agents and counters only see their own station: no live line, they just check every ~45 s (and right after sending).
+    setLive(on, pollMs) {
+      if (on && !liveCh) {
+        liveCh = sb.channel("vw-live");
+        ["submissions", "incidents", "support_estimates", "station_counts", "station_results", "station_events"].forEach((t) =>
+          liveCh.on("postgres_changes", { event: "*", schema: "public", table: t }, () => liveCb && liveCb(t)));
+        liveCh.subscribe();
+      } else if (!on && liveCh) { sb.removeChannel(liveCh); liveCh = null; }
+      clearInterval(pollT); pollT = setInterval(() => liveCb && liveCb("poll"), pollMs || 15000);
     },
     async session() { return !!(await sb.auth.getSession()).data.session; },
     async signIn(email, password) { ok(await sb.auth.signInWithPassword({ email, password })); },

@@ -180,7 +180,7 @@ code{background:#EEF0EC;padding:1px 5px;border-radius:4px;font-size:12px}
 .bcbar .seg{height:100%;transition:width .9s cubic-bezier(.2,.8,.2,1)}.bcbar .seg:first-child{border-radius:10px 0 0 10px}
 .bcbar .seg.proj{background-image:repeating-linear-gradient(135deg,rgba(255,255,255,.28) 0 8px,transparent 8px 16px)}
 .bcbar .magic{position:absolute;top:-12px;bottom:-12px;width:5px;background:#FCD116;left:calc(11/21*100% - 2px);border-radius:2px;box-shadow:0 0 12px #FCD116}
-.bcbar .magic span{position:absolute;top:-6px;left:10px;white-space:nowrap;font-size:14px;font-weight:900;color:#FCD116;letter-spacing:.08em;transform:translateY(-100%)}
+.bcbar .magic span{position:absolute;bottom:-6px;left:10px;white-space:nowrap;font-size:14px;font-weight:900;color:#FCD116;letter-spacing:.08em;transform:translateY(100%)}
 .bcbar .tickm{position:absolute;top:0;bottom:0;width:2px;background:#ffffff40}.bcbar .tickm span{position:absolute;bottom:-20px;left:-14px;font-size:13px;color:#B9D3C4;font-weight:800}
 .bcpanel{position:absolute;top:278px;height:700px;background:#0A3D26;border:1px solid #13573A;border-radius:18px;padding:14px;display:flex;flex-direction:column}
 .bcpanel h3{margin:4px 8px 6px;font-size:15px;letter-spacing:.14em;color:#FCD116;font-weight:800}
@@ -189,6 +189,7 @@ code{background:#EEF0EC;padding:1px 5px;border-radius:4px;font-size:12px}
 .bccell{stroke:#022E1B;stroke-width:1.6;transition:fill 1.1s ease;transform-box:fill-box;transform-origin:center}
 .bccell.pop{animation:bcpop 1.6s ease}@keyframes bcpop{25%{transform:scale(1.12);filter:brightness(1.8) drop-shadow(0 0 14px #fff)}}
 .bccell.decl{stroke:#fff;stroke-width:2.6}
+#bcMapIn .bccell{cursor:pointer}.bccell.pin{stroke:#FCD116;stroke-width:5}
 .bcml{font-weight:900;text-anchor:middle;pointer-events:none;paint-order:stroke;stroke:#022E1B;stroke-width:3px;fill:#fff}
 .bckey{display:flex;gap:14px;justify-content:center;align-items:center;font-size:13px;font-weight:700;color:#B9D3C4;padding:4px 0}
 .bckey .ramp{width:160px;height:10px;border-radius:5px;background:linear-gradient(90deg,#2F6B4E,#FCD116)}
@@ -253,3 +254,12 @@ tr.flagrow td{background:#FDECEA}
 .bcst .sc{font-size:17px;font-weight:900;color:#FCD116}.bcst .sn{font-size:17px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bcst .sw{font-size:17px;font-weight:900;border-radius:8px;padding:4px 10px;color:#fff;text-shadow:0 1px 2px #0006}.bcst .sw small{font-size:14px;margin-left:6px;opacity:.9}
 .bcst .sw.mut{background:#1E5A3E;color:#CFE3D7;text-shadow:none;font-size:14px;letter-spacing:.08em}
+
+#bcMapIn .bccell{transition:fill 1.1s ease,transform 1s cubic-bezier(.2,.9,.2,1)}#bcMapIn .bcml{transition:transform 1s cubic-bezier(.2,.9,.2,1)}#bcMapIn .bccoast{transition:opacity .8s}#bcMapIn .bccoast.gone{opacity:0}
+#bcMapIn .bccell.hole{fill:#0B2A1D!important}
+#bcLift{transform-box:view-box;transition:transform .9s cubic-bezier(.2,.9,.2,1),filter .9s;pointer-events:none}
+#bcLift.on{transform:translate(var(--lx),var(--ly)) scale(1.3);filter:drop-shadow(0 16px 14px #000c) brightness(1.08)}
+#bcBanner.low{top:820px;height:120px;left:560px;width:1360px;transform:translateX(105%)}#bcBanner.low.on{transform:none}#bcBanner.low .t b{font-size:52px}#bcBanner.low .t span{font-size:24px}
+@media (prefers-reduced-motion:reduce){#bcLift,#bcMapIn .bccell,#bcMapIn .bcml{transition:none}}
+#bcBanner .g{color:#fff}
+.bcrace .tot .nomaj{color:#FCD116;letter-spacing:.06em}
